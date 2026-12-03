@@ -5,8 +5,12 @@ use App\Models\User;
 use App\Notifications\CommunitySpace\DeletedByUser;
 use Illuminate\Notifications\Events\BroadcastNotificationCreated;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Spatie\Backup\BackupDestination\BackupCollection;
+use Spatie\Backup\Config\Config as BackupConfig;
 use Symfony\Component\Process\Process;
 
 test('log viewer denies guests and non administrators', function (string $route) {
@@ -35,6 +39,49 @@ test('encrypted backups refuse to run without an archive password', function () 
     $this->artisan('backup:run-encrypted')
         ->expectsOutput('BACKUP_ARCHIVE_PASSWORD must be configured before database backups can run.')
         ->assertFailed();
+});
+
+test('backup cleanup keeps daily backups for fourteen days then weekly for four weeks and monthly for three months', function () {
+    $this->travelTo(Carbon::parse('2026-12-03 12:00:00 UTC'));
+    $disk = Storage::fake('backups');
+    $retained = [
+        '2026-12-03-01-30-02',
+        '2026-12-02-01-30-02',
+        '2026-11-22-01-30-02',
+        '2026-11-21-01-30-02',
+        '2026-11-20-01-30-02',
+        '2026-11-15-01-30-02',
+        '2026-10-23-01-30-02',
+        '2026-10-22-01-30-02',
+        '2026-09-30-01-30-02',
+        '2026-08-31-01-30-02',
+        '2026-07-23-01-30-02',
+    ];
+    $removed = [
+        '2026-11-19-01-30-02',
+        '2026-11-14-01-30-02',
+        '2026-10-21-01-30-02',
+        '2026-09-01-01-30-02',
+        '2026-08-01-01-30-02',
+        '2026-07-21-01-30-02',
+        '2026-01-01-01-30-02',
+        '2025-01-01-01-30-02',
+    ];
+    foreach ([...$retained, ...$removed] as $timestamp) {
+        $disk->put("backups/nipkaart/{$timestamp}.zip", 'backup');
+    }
+
+    $strategy = app()->make(config('backup.cleanup.strategy'), [
+        'config' => BackupConfig::fromArray(config('backup')),
+    ]);
+    $strategy->deleteOldBackups(BackupCollection::createFromFiles($disk, $disk->allFiles('backups/nipkaart')));
+
+    foreach ($retained as $timestamp) {
+        $disk->assertExists("backups/nipkaart/{$timestamp}.zip");
+    }
+    foreach ($removed as $timestamp) {
+        $disk->assertMissing("backups/nipkaart/{$timestamp}.zip");
+    }
 });
 
 test('backup tasks are due at their UTC times only in production', function (string $environment, ?string $enabled, bool $expected) {
