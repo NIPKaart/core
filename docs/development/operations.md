@@ -48,7 +48,7 @@ Queue, cache and session tables are included, but they are disposable.
 The backup does **not** contain the retained deliveries in object storage, `.env`, or the application key. Keep the original `APP_KEY` and the backup password in secret management, separately from the backup bucket.
 
 - **Schedule.** Backup at 01:30 UTC, monitor at 03:00 UTC and cleanup at 03:30 UTC.
-- **Retention.** All backups for 7 days, one a day for 30 days, one a week for 8 weeks, one a month for 12 months and one a year for 3 years, within `BACKUP_MAX_STORAGE_MEGABYTES` (10 GiB).
+- **Retention.** One backup a day for 14 days, then one a week for another 4 weeks, then one a month for another 3 months; no yearly archives, within `BACKUP_MAX_STORAGE_MEGABYTES` (10 GiB).
 
 ## Recovery expectations
 
