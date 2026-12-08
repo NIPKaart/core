@@ -82,8 +82,8 @@
         "leaflet.markercluster": "^2.0.0"
     },
     "optionalDependencies": {
-        "@rollup/rollup-darwin-arm64": "4.70.0",
-        "@rollup/rollup-linux-x64-gnu": "4.70.0",
+        "@rollup/rollup-darwin-arm64": "4.70.1",
+        "@rollup/rollup-linux-x64-gnu": "4.70.1",
         "@tailwindcss/oxide-linux-x64-gnu": "^4.0.1",
         "lightningcss-linux-x64-gnu": "^1.29.1"
     }
