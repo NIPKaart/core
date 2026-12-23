@@ -3,10 +3,10 @@ import { cancelMarkerDeselection, discoveryIcon, setMarkerSelected } from '@/lib
 import { garageBadge, type GarageBadge } from '@/lib/garage-occupancy';
 import { AREA_ZOOM, expandPoint, type CompactPoint } from '@/lib/map-areas';
 import { TileCache, tileKey, tilesCovering, type GeoBox, type TileCoordinate } from '@/lib/map-tiles';
+import { createParkingCluster } from '@/lib/parking-cluster';
 import { area as areaRoute, areas as areasRoute } from '@/routes/map/parking';
 import type { ParkingResult } from '@/types/destination';
 import L from 'leaflet';
-import 'leaflet.markercluster';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMap, useMapEvents } from 'react-leaflet';
@@ -56,7 +56,7 @@ export default function ParkingMapLayer({ onSelect, selectedKey, results = null 
     const cache = useRef(new TileCache<ParkingResult[]>(loadArea, MAX_LOADED_AREAS));
     const areaIndex = useRef<Promise<Set<string>> | null>(null);
     const areasInView = useRef(new Set<string>());
-    const cluster = useRef<L.MarkerClusterGroup | null>(null);
+    const cluster = useRef<ReturnType<typeof createParkingCluster> | null>(null);
     const areaMarkers = useRef(new globalThis.Map<string, L.Marker[]>());
     const markersByKey = useRef(new globalThis.Map<string, L.Marker>());
     const selected = useRef<string | null>(selectedKey);
@@ -90,13 +90,7 @@ export default function ParkingMapLayer({ onSelect, selectedKey, results = null 
     }, [occupancy]);
 
     useEffect(() => {
-        const group = L.markerClusterGroup({
-            spiderfyOnMaxZoom: true,
-            disableClusteringAtZoom: 16,
-            maxClusterRadius: 100,
-            removeOutsideVisibleBounds: true,
-            chunkedLoading: true,
-        });
+        const group = createParkingCluster();
         cluster.current = group;
         const loaded = areaMarkers.current;
         const byKey = markersByKey.current;
