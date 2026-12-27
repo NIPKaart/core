@@ -19,7 +19,7 @@ The first handoff uses a local file. The collector then uploads the same format 
 
 ## Reusable package collection contract
 
-Municipal source packages expose the same complete-retrieval entry point: `await client.parking_collection(parking_type=..., max_records=...)`. They return a public `ParkingCollection` with the following envelope. This is a Python package API, separate from the `nipkaart-municipal-2` JSON delivery format below; the package must not depend on NIPKaart.
+Municipal source packages expose `await client.parking_collection(max_records=...)` with selection arguments specific to the source. Use `parking_type` for parking classifications and `access_type=AccessType.PUBLIC` for Dortmund’s public access filter. They return a public `ParkingCollection` with the following envelope. This is a Python package API, separate from the `nipkaart-municipal-2` JSON delivery format below; the package must not depend on NIPKaart.
 
 | Field            | Contract                                                                                                                                                                                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
