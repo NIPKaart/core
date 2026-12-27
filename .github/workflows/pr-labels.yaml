@@ -3,9 +3,10 @@ name: PR Labels
 
 # yamllint disable-line rule:truthy
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
+      - reopened
       - labeled
       - unlabeled
       - synchronize
@@ -15,13 +16,12 @@ jobs:
   pr_labels:
     name: Verify
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     steps:
       - name: 🏷 Verify PR has a valid label
-        uses: jesusvasquez333/verify-pr-label-action@v1.4.0
+        uses: klaasnicolaas/action-pr-labels@d9167db247c8e0a7909b45503ec356b0fe77e913 # v3.1.1
         with:
-          pull-request-number: "${{ github.event.pull_request.number }}"
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
           valid-labels: >-
             breaking-change, bugfix, documentation, enhancement, sync,
             refactor, performance, new-feature, maintenance, ci, dependencies
-          disable-reviews: true
