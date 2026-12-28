@@ -406,3 +406,79 @@ it('distinguishes equivalent linework, coordinate noise and actual movement', fu
     expect($identities[2]['suggested_id'])->not->toBeNull();
     expect($identities[3]['suggested_id'])->toBeNull();
 });
+
+it('preserves literal street matches when normalization makes coincident claims indistinguishable', function () {
+    $record = function (int $id, string $street): array {
+        $record = identityMunicipalFeatureRecord($id, 'same regulation');
+        $record['street'] = $street;
+        $record['source_attributes']['properties']['STREET_NAME'] = $street;
+
+        return $record;
+    };
+    [$service, $import] = reviewMunicipalTransition(
+        [$record(1, 'Emils gata'), $record(2, 'Emils Gata')],
+        [$record(101, 'Emils Gata'), $record(102, 'Emils gata'), $record(103, 'EMILS GATA')],
+    );
+
+    $ids = ParkingMunicipal::pluck('id', 'external_id');
+    $rows = $service->review($import)['identities'];
+    expect(array_column($rows, 'facility_id'))->toBe([$ids['LTFR_P_RORELSEHINDRADE.2'], $ids['LTFR_P_RORELSEHINDRADE.1'], null]);
+    expect($rows[2]['method'])->toBe('review');
+});
+
+it('requires stable bay details and a known ID for rounding on unnamed polygons', function () {
+    $bay = fn (string $id, float $x): array => [...identityPolygon($id, $x), 'street' => null, 'number' => 1, 'orientation' => 'parallel'];
+    [$service, $import] = reviewMunicipalTransition(
+        [$bay('stable', 4.9), $bay('changed', 4.901), $bay('old', 4.902), $bay('unknown', 4.903)],
+        [
+            $bay('stable', 4.9000004),
+            [...$bay('changed', 4.9010004), 'orientation' => 'angle'],
+            $bay('new', 4.9020004),
+            [...$bay('unknown', 4.9030004), 'number' => null],
+        ],
+    );
+    $rows = $service->review($import)['identities'];
+    expect(array_column($rows, 'method'))->toBe(['source_precision', 'review', 'review', 'review']);
+    expect(array_column($rows, 'suggested_id'))->toBe([null, null, null, null]);
+});
+
+function stockholmLineClaim(int $fid, string $street, string $citation, bool $reverse = false): array
+{
+    $record = identityMunicipalFeatureRecord($fid, $citation);
+    $line = [[4.9, 52.3], [4.9001, 52.3]];
+    $record['geometry'] = ['type' => 'LineString', 'coordinates' => $reverse ? array_reverse($line) : $line];
+    $record['access_category'] = 'unknown';
+    $record['street'] = $street;
+    $record['source_attributes']['geometry'] = $record['geometry'];
+    $record['source_attributes']['properties']['STREET_NAME'] = $street;
+
+    return $record;
+}
+
+it('keeps exact Stockholm line claims when a weaker claim competes in either order', function (bool $first) {
+    $exact = stockholmLineClaim(49634, 'Emils gata', 'A');
+    $weaker = stockholmLineClaim(49635, 'Emils Gata', 'B', true);
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [stockholmLineClaim(2272, 'Emils gata', 'A')],
+        $first ? [$exact, $weaker] : [$weaker, $exact],
+    );
+    $review = $service->review($import);
+    $rows = collect($review['identities'])->keyBy('external_id');
+    expect($rows[$exact['external_id']])->toMatchArray(['method' => 'geometry', 'facility_id' => ParkingMunicipal::sole()->id]);
+    expect($rows[$weaker['external_id']])->toMatchArray(['method' => 'review', 'facility_id' => null, 'suggested_id' => null]);
+    expect($review['counts'])->toMatchArray(['conflict' => 1, 'missing' => 0]);
+    expect(fn () => $service->decide($import, $user, 'publish', null, $review['token']))->toThrow(ValidationException::class);
+})->with([true, false]);
+
+it('preserves three coincident Stockholm rules across a feature ID rotation', function () {
+    [$service, $import] = reviewMunicipalTransition(
+        [stockholmLineClaim(1, 'Emils gata', 'A'), stockholmLineClaim(2, 'Emils gata', 'B'), stockholmLineClaim(3, 'Emils Gata', 'A')],
+        [stockholmLineClaim(101, 'Emils Gata', 'A'), stockholmLineClaim(102, 'Emils gata', 'B'), stockholmLineClaim(103, 'Emils gata', 'A')],
+    );
+    $ids = ParkingMunicipal::pluck('id', 'external_id');
+    $review = $service->review($import);
+    expect($review['counts'])->toMatchArray(['conflict' => 0, 'missing' => 0]);
+    expect(array_column($review['identities'], 'facility_id'))->toBe([
+        $ids['LTFR_P_RORELSEHINDRADE.3'], $ids['LTFR_P_RORELSEHINDRADE.2'], $ids['LTFR_P_RORELSEHINDRADE.1'],
+    ]);
+});

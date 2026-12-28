@@ -29,6 +29,8 @@ class MunicipalIdentityService
         $decisions = $import->identity_decisions ?? [];
         $candidates = $this->candidates($import);
         $rows = [];
+        $reserved = [];
+        $fallbacks = [];
         foreach ($import->records as $record) {
             $externalId = $record['source']['external_id'];
             $options = $candidates[$externalId] ?? [];
@@ -37,17 +39,19 @@ class MunicipalIdentityService
                 $legacy = $legacyIds->get($externalId);
                 $knownId = $legacy?->count() === 1 ? $legacy->first()->id : null;
             }
-            $exact = array_values(array_filter($options, fn (array $option): bool => $option['same_geometry'] && $option['same_name'] && $option['same_type']));
+            // Keep the original line direction, street spelling and regulation context for the first pass.
+            $equivalent = array_values(array_filter($options, fn (array $option): bool => $option['same_geometry'] && $option['same_name'] && $option['same_type']));
+            $exact = array_values(array_filter($equivalent, fn (array $option): bool => $option['literal_match']));
             $context = array_values(array_filter($exact, fn (array $option): bool => $option['same_source_context']));
             $known = collect($options)->firstWhere('id', $knownId);
-            $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape']));
-            $match = $exact === [] && count($matches) === 1 ? $matches[0] : null;
+            $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape'] || ($option['rounding_only'] && $option['id'] === $knownId)));
+            $match = $equivalent === [] && count($matches) === 1 ? $matches[0] : null;
             if ($knownId !== null && $knownId !== ($match['id'] ?? null)) {
                 $match = null;
             }
             $id = null;
             $method = 'new';
-            if ($known !== null && $known['same_geometry'] && (count($context) !== 1 || $context[0]['id'] === $knownId)) {
+            if ($known !== null && $known['literal_geometry'] && (count($context) !== 1 || $context[0]['id'] === $knownId)) {
                 $id = $knownId;
                 $method = 'source_id';
             } elseif (count($exact) === 1) {
@@ -56,6 +60,9 @@ class MunicipalIdentityService
             } elseif (count($context) === 1) {
                 $id = $context[0]['id'];
                 $method = 'source_context';
+            } elseif (count($equivalent) === 1 && ($knownId === null || $equivalent[0]['id'] === $knownId)) {
+                $id = $equivalent[0]['id'];
+                $method = 'geometry';
             } elseif ($match !== null && $match['rounding_only'] && $match['id'] === $knownId) {
                 $id = $knownId;
                 $method = 'source_precision';
@@ -65,16 +72,31 @@ class MunicipalIdentityService
             } elseif ($knownId !== null || $options !== []) {
                 $method = 'review';
             }
+            $literal = $method === 'source_id' || ($id !== null && $exact !== []);
             $decision = $decisions[hash('sha256', $externalId)] ?? null;
             if ($decision !== null) {
                 $id = $decision['facility_id'];
                 $method = $id === null || $spaces->has($id) ? 'manual' : 'review';
+            }
+            if ($id !== null) {
+                if ($literal || $decision !== null) {
+                    $reserved[$id] = true;
+                } else {
+                    $fallbacks[count($rows)] = $id;
+                }
             }
             $rows[] = [
                 'external_id' => $externalId, 'facility_id' => $id, 'method' => $method,
                 'candidates' => $options, 'decision' => $decision,
                 'suggested_id' => $method === 'review' && $decision === null ? ($match['id'] ?? null) : null,
             ];
+        }
+        // A weaker claim cannot displace an exact or manual link, regardless of delivery order.
+        foreach ($fallbacks as $index => $id) {
+            if (isset($reserved[$id])) {
+                $rows[$index]['facility_id'] = null;
+                $rows[$index]['method'] = 'review';
+            }
         }
         $assigned = array_count_values(array_filter(array_column($rows, 'facility_id')));
         $suggestions = array_count_values(array_filter(array_column($rows, 'suggested_id')));
@@ -150,8 +172,14 @@ class MunicipalIdentityService
             $context = $this->sourceContext($source);
             $sameStreet = $this->street($old['street'] ?? null) === $this->street($source['street'] ?? null);
             $sameAccess = $old['access_category'] === $source['access_category'];
-            $sameGeometry = $row->equivalent_shape || MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']);
-            $shift = ! $sameGeometry && $sameAccess && $sameStreet && trim($source['street'] ?? '') !== ''
+            $literalGeometry = MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']);
+            $sameGeometry = $row->equivalent_shape || $literalGeometry;
+            $named = trim($source['street'] ?? '') !== '';
+            $unnamedBay = ($source['street'] ?? null) === null && ($old['street'] ?? null) === null
+                && $source['geometry']['type'] === 'Polygon' && $source['external_id'] === $old['external_id']
+                && $source['number'] !== null && $source['number'] === ($old['number'] ?? null)
+                && $source['orientation'] !== null && $source['orientation'] === ($old['orientation'] ?? null);
+            $shift = ! $sameGeometry && $sameAccess && $sameStreet && ($named || $unnamedBay)
                 && $source['geometry']['type'] !== 'Point' && $source['geometry']['type'] === $old['geometry']['type']
                 ? $this->vertexShift($old['geometry']['coordinates'], $source['geometry']['coordinates']) : INF;
             $result[$row->external_id][] = [
@@ -160,7 +188,9 @@ class MunicipalIdentityService
                 'previous_external_id' => $old['external_id'],
                 'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
                     && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),
-                'similar_shape' => $shift <= 0.00001,
+                'literal_geometry' => $literalGeometry,
+                'literal_match' => $literalGeometry && ($source['street'] ?? null) === ($old['street'] ?? null),
+                'similar_shape' => $named && $shift <= 0.00001,
                 'rounding_only' => $shift <= 0.000001,
                 'same_geometry' => $sameGeometry,
                 'same_name' => $sameStreet,
@@ -207,9 +237,6 @@ class MunicipalIdentityService
         $attributes = $record['source_attributes'] ?? [];
         if (($attributes['type'] ?? null) === 'Feature' && ($attributes['id'] ?? null) === $record['external_id']) {
             unset($attributes['id']);
-            if (isset($attributes['properties']['STREET_NAME']) && $attributes['properties']['STREET_NAME'] === ($record['street'] ?? null)) {
-                $attributes['properties']['STREET_NAME'] = $this->street($record['street']);
-            }
             $featureId = $attributes['properties']['FID'] ?? null;
             if (is_int($featureId) && str_ends_with($record['external_id'], '.'.$featureId)) {
                 unset($attributes['properties']['FID']);
