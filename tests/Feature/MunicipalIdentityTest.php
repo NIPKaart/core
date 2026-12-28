@@ -298,3 +298,111 @@ it('shows only uncertain identity tasks with source evidence from the same datas
     $this->get(route('app.imports.show', [$second, 'filter' => 'identity', 'q' => 'no-match']))->assertInertia(fn (Assert $page) => $page
         ->has('review.rows', 0)->where('review.identity_count', 1));
 });
+
+function identityPolygon(string $id, float $x = 4.9): array
+{
+    return [
+        ...identityMunicipalRecord($id),
+        'geometry' => ['type' => 'Polygon', 'coordinates' => [[
+            [$x - 0.00002, 52.29999], [$x + 0.00002, 52.29999], [$x + 0.00002, 52.30001],
+            [$x - 0.00002, 52.30001], [$x - 0.00002, 52.29999],
+        ]]],
+    ];
+}
+
+function reviewMunicipalTransition(array $old, array $new): array
+{
+    DatasetSource::factory()->create();
+    $user = identityMunicipalReviewer();
+    $service = app(MunicipalImportService::class);
+    $first = $service->intake(json_encode(identityMunicipalDelivery($old), JSON_THROW_ON_ERROR), $user);
+    $service->decide($first, $user, 'publish', null, $service->review($first)['token']);
+    test()->travel(5)->minutes();
+    $next = $service->intake(json_encode(identityMunicipalDelivery($new), JSON_THROW_ON_ERROR), $user);
+
+    return [$service, $next, $user];
+}
+
+it('links only the interior point on the same street and retains corrections and favorites', function () {
+    $old = [...identityMunicipalRecord('old'), 'access_category' => 'unknown'];
+    [$service, $import, $user] = reviewMunicipalTransition([$old, identityMunicipalRecord('adjacent', 4.90006)], [identityPolygon('new')]);
+    $space = ParkingMunicipal::where('external_id', 'old')->sole();
+    $space->update(['visibility' => false, 'street' => 'Corrected street']);
+    $favorite = Favorite::factory()->for($user)->create(['favoritable_type' => $space->getMorphClass(), 'favoritable_id' => $space->id]);
+    $review = $service->review($import);
+    expect($review['identities'][0])->toMatchArray(['method' => 'point_in_polygon', 'facility_id' => $space->id]);
+    expect($review['counts'])->toMatchArray(['changed' => 1, 'missing' => 1, 'conflict' => 0]);
+
+    $service->decide($import, $user, 'publish', null, $review['token']);
+    expect($space->fresh())->street->toBe('Corrected street')->visibility->toBeFalse();
+    expect($space->fresh()->source_record['geometry']['type'])->toBe('Polygon');
+    expect($favorite->fresh()->favoritable_id)->toBe($space->id);
+});
+
+it('does not guess at ambiguous, boundary, conflicting or downgraded point links', function (string $case) {
+    $points = [identityMunicipalRecord('old')];
+    $polygons = [identityPolygon('new')];
+    switch ($case) {
+        case 'boundary':
+            $points[0]['geometry']['coordinates'][0] = $polygons[0]['geometry']['coordinates'][0][0][0];
+            break;
+        case 'outside':
+            $points[0] = identityMunicipalRecord('old', 4.90004);
+            break;
+        case 'multiple points':
+            $points[] = [...identityMunicipalRecord('other', 4.90001), 'street' => 'Other street'];
+            break;
+        case 'overlap':
+            $polygons[] = identityPolygon('other', 4.90001);
+            break;
+        case 'reused ID':
+            $points[] = identityMunicipalRecord('new', 4.91);
+            break;
+        case 'downgrade':
+            $polygons[0]['access_category'] = 'unknown';
+            break;
+    }
+    [$service, $import] = reviewMunicipalTransition($points, $polygons);
+    foreach ($service->review($import)['identities'] as $identity) {
+        expect($identity)->toMatchArray(['method' => 'review', 'suggested_id' => null]);
+    }
+})->with(['boundary', 'outside', 'multiple points', 'overlap', 'reused ID', 'downgrade']);
+
+it('checks selected suggestions atomically against the locked review and records the actor per link', function () {
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('a'), identityMunicipalRecord('b', 4.901)],
+        [[...identityPolygon('11'), 'street' => 'Other'], [...identityPolygon('22', 4.901), 'street' => null]],
+    );
+    $review = $service->review($import);
+    expect($review['counts']['conflict'])->toBe(2);
+    $this->actingAs($user)->get(route('app.imports.show', $import))->assertInertia(fn (Assert $page) => $page
+        ->has('review.identity_suggestions', 2)->where('review.identity_suggestions.0.previous_id', 'a'));
+    $url = route('app.imports.update', $import);
+    $payload = ['decision' => 'confirm_suggestions', 'review_token' => $review['token'], 'reason' => 'Checked both polygons'];
+    $this->patch($url, $payload + ['suggestion_ids' => ['11', 'invalid']])->assertSessionHasErrors('identity');
+    expect($import->fresh()->identity_decisions)->toBeNull();
+    $this->patch($url, $payload + ['suggestion_ids' => ['11', '22']])->assertSessionHasNoErrors();
+    $updated = $import->fresh();
+    expect($service->review($updated)['counts']['conflict'])->toBe(0);
+    foreach (['11', '22'] as $index => $id) {
+        expect($updated->identity_decisions[hash('sha256', $id)])->toMatchArray([
+            'facility_id' => $review['identities'][$index]['suggested_id'], 'actor_id' => $user->id, 'reason' => $payload['reason'],
+        ]);
+    }
+    $this->patch($url, $payload + ['suggestion_ids' => ['11']])->assertSessionHasErrors('identity');
+    expect($updated->state)->toBe('pending');
+});
+
+it('distinguishes equivalent linework, coordinate noise and actual movement', function () {
+    $line = [...identityMunicipalRecord('line'), 'geometry' => ['type' => 'LineString', 'coordinates' => [[4.92, 52.3], [4.9201, 52.3]]]];
+    $reversed = [...$line, 'external_id' => 'rotated', 'street' => 'TESTSTRAAT'];
+    $reversed['geometry']['coordinates'] = array_reverse($line['geometry']['coordinates']);
+    [$service, $import] = reviewMunicipalTransition(
+        [$line, identityPolygon('stable'), identityPolygon('moved', 4.901), identityPolygon('far', 4.902)],
+        [$reversed, identityPolygon('stable', 4.9000004), identityPolygon('moved', 4.901004), identityPolygon('far', 4.90204)],
+    );
+    $identities = $service->review($import)['identities'];
+    expect(array_column($identities, 'method'))->toBe(['geometry', 'source_precision', 'review', 'review']);
+    expect($identities[2]['suggested_id'])->not->toBeNull();
+    expect($identities[3]['suggested_id'])->toBeNull();
+});

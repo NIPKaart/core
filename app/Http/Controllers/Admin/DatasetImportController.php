@@ -126,6 +126,20 @@ class DatasetImportController extends Controller
         $filter = $request->string('filter', $defaultFilter)->toString() ?: $defaultFilter;
         $review['geometry_ids'] = array_values(array_column(array_filter($review['rows'], fn (array $row): bool => $row['geometry_review_required'] ?? false), 'external_id'));
         $review['identity_count'] = count(array_filter($review['rows'], fn (array $row): bool => ($row['identity']['method'] ?? null) === 'review'));
+        if ($datasetImport->state === 'pending' && $datasetImport->datasetSource->target_type === 'municipal') {
+            $review['identity_suggestions'] = collect($review['rows'])
+                ->filter(fn (array $row) => isset($row['identity']['suggested_id']))
+                ->take(100)->map(function (array $row): array {
+                    $identity = $row['identity'];
+                    $candidate = collect($identity['candidates'])->firstWhere('id', $identity['suggested_id']);
+
+                    return [
+                        'external_id' => $row['external_id'], 'street' => $row['after']['street'],
+                        'contained' => $candidate['point_in_polygon'], 'previous' => $candidate['name'], 'previous_id' => $candidate['previous_external_id'],
+                        'distance' => round($candidate['distance_metres'], 1),
+                    ];
+                })->values();
+        }
         $review['map_points'] = array_values(array_map(fn (array $row): array => [
             'external_id' => $row['external_id'], 'title' => $row['after']['street'] ?? $row['after']['name'] ?? $row['before']['street'] ?? $row['before']['name'] ?? $row['external_id'],
             'status' => $row['status'], 'point' => $row['point'], 'review_required' => $row['geometry_review_required'] ?? false,
@@ -173,15 +187,23 @@ class DatasetImportController extends Controller
     {
         Gate::authorize('update', $datasetImport);
         $data = $request->validate([
-            'decision' => ['required', 'in:publish,reject,resolve_identity'], 'reason' => ['nullable', 'string', 'max:2000'],
+            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions'], 'reason' => ['nullable', 'string', 'max:2000'],
             'review_token' => ['required', 'string', 'size:64'],
+            'suggestion_ids' => ['required_if:decision,confirm_suggestions', 'array', 'list', 'min:1', 'max:100'],
+            'suggestion_ids.*' => ['required', 'string', 'distinct:strict', 'max:255'],
             'external_id' => ['required_if:decision,resolve_identity', 'string', 'max:255'],
             'facility_id' => ['nullable', 'string', 'max:255'],
             'geometry_reviewed' => ['sometimes', 'boolean'],
         ]);
-        if ($data['decision'] === 'resolve_identity') {
+        if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions'], true)) {
             if (trim($data['reason'] ?? '') === '') {
                 throw ValidationException::withMessages(['reason' => 'Een locatiekoppeling vereist een reden.']);
+            }
+            if ($data['decision'] === 'confirm_suggestions') {
+                abort_unless($datasetImport->datasetSource->target_type === 'municipal', 422);
+                $municipal->confirmSuggestions($datasetImport, $request->user(), $data['suggestion_ids'], $data['reason'], $data['review_token']);
+
+                return back();
             }
             ($datasetImport->datasetSource->target_type === 'offstreet' ? $offstreet : $municipal)->resolveIdentity($datasetImport, $request->user(), $data['external_id'], $data['facility_id'] ?? null, $data['reason'], $data['review_token']);
 

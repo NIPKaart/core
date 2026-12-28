@@ -7,6 +7,7 @@ use App\Models\ParkingMunicipal;
 use App\Support\MunicipalSnapshot;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /** Reconciles original municipal claims to retained UUIDs; adjacent bays are never merged by proximity alone. */
 class MunicipalIdentityService
@@ -39,6 +40,11 @@ class MunicipalIdentityService
             $exact = array_values(array_filter($options, fn (array $option): bool => $option['same_geometry'] && $option['same_name'] && $option['same_type']));
             $context = array_values(array_filter($exact, fn (array $option): bool => $option['same_source_context']));
             $known = collect($options)->firstWhere('id', $knownId);
+            $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape']));
+            $match = $exact === [] && count($matches) === 1 ? $matches[0] : null;
+            if ($knownId !== null && $knownId !== ($match['id'] ?? null)) {
+                $match = null;
+            }
             $id = null;
             $method = 'new';
             if ($known !== null && $known['same_geometry'] && (count($context) !== 1 || $context[0]['id'] === $knownId)) {
@@ -50,6 +56,12 @@ class MunicipalIdentityService
             } elseif (count($context) === 1) {
                 $id = $context[0]['id'];
                 $method = 'source_context';
+            } elseif ($match !== null && $match['rounding_only'] && $match['id'] === $knownId) {
+                $id = $knownId;
+                $method = 'source_precision';
+            } elseif ($match !== null && $match['point_in_polygon'] && $match['same_name'] && trim($record['source']['street'] ?? '') !== '') {
+                $id = $match['id'];
+                $method = 'point_in_polygon';
             } elseif ($knownId !== null || $options !== []) {
                 $method = 'review';
             }
@@ -58,10 +70,19 @@ class MunicipalIdentityService
                 $id = $decision['facility_id'];
                 $method = $id === null || $spaces->has($id) ? 'manual' : 'review';
             }
-            $rows[] = ['external_id' => $externalId, 'facility_id' => $id, 'method' => $method, 'candidates' => $options, 'decision' => $decision];
+            $rows[] = [
+                'external_id' => $externalId, 'facility_id' => $id, 'method' => $method,
+                'candidates' => $options, 'decision' => $decision,
+                'suggested_id' => $method === 'review' && $decision === null ? ($match['id'] ?? null) : null,
+            ];
         }
         $assigned = array_count_values(array_filter(array_column($rows, 'facility_id')));
+        $suggestions = array_count_values(array_filter(array_column($rows, 'suggested_id')));
         foreach ($rows as &$row) {
+            $suggested = $row['suggested_id'];
+            if ($suggested !== null && (isset($assigned[$suggested]) || $suggestions[$suggested] > 1)) {
+                $row['suggested_id'] = null;
+            }
             if ($row['facility_id'] !== null && $assigned[$row['facility_id']] > 1) {
                 $row['method'] = 'review';
             }
@@ -77,14 +98,28 @@ class MunicipalIdentityService
             'external_id' => $record['source']['external_id'], 'source' => $record['source'],
         ], $import->records);
         $rows = DB::select(<<<'SQL'
-            WITH incoming AS MATERIALIZED (
-                SELECT external_id, source,
-                    ST_Centroid(ST_MakeValid(ST_GeomFromGeoJSON(source->'geometry')))::geography AS position
+            WITH claims AS MATERIALIZED (
+                SELECT external_id, source, ST_GeomFromGeoJSON(source->'geometry') AS shape
                 FROM jsonb_to_recordset(?::jsonb) AS r(external_id text, source jsonb)
-            ), existing AS MATERIALIZED (
+            ), incoming AS MATERIALIZED (
+                SELECT *, ST_Centroid(ST_MakeValid(shape))::geography AS position FROM claims
+            ), retained AS MATERIALIZED (
                 SELECT id, external_id, source_record, source_record->>'external_id' AS source_external_id,
-                    ST_Centroid(ST_MakeValid(ST_GeomFromGeoJSON(source_record->'geometry')))::geography AS position
+                    ST_GeomFromGeoJSON(source_record->'geometry') AS shape
                 FROM parking_municipal_spaces WHERE dataset_source_id = ?
+            ), existing AS MATERIALIZED (
+                SELECT *, ST_Centroid(ST_MakeValid(shape))::geography AS position FROM retained
+            ), coverage AS (
+                -- Count all covered points before comparing streets or access. Boundaries veto ambiguous matches.
+                SELECT incoming.external_id, existing.id,
+                    count(*) OVER (PARTITION BY incoming.external_id) AS points,
+                    count(*) OVER (PARTITION BY existing.id) AS polygons
+                FROM incoming
+                CROSS JOIN LATERAL generate_series(floor(ST_YMin(incoming.shape) * 1000)::int,
+                    floor(ST_YMax(incoming.shape) * 1000)::int) AS bands(latitude)
+                JOIN existing ON floor(ST_Y(existing.position::geometry) * 1000)::int = bands.latitude
+                WHERE GeometryType(incoming.shape) = 'POLYGON' AND existing.source_record->'geometry'->>'type' = 'Point'
+                    AND ST_Covers(ST_MakeValid(incoming.shape), existing.shape)
             ), pairs AS (
                 SELECT incoming.external_id, existing.id FROM incoming JOIN existing ON existing.external_id = incoming.external_id
                 UNION
@@ -97,8 +132,15 @@ class MunicipalIdentityService
                     AND ST_DWithin(incoming.position, existing.position, 20)
             )
             SELECT incoming.external_id, existing.id, existing.source_record,
-                incoming.source, ST_Distance(incoming.position, existing.position) AS distance_metres
+                incoming.source, ST_Distance(incoming.position, existing.position) AS distance_metres,
+                CASE WHEN coverage.points = 1 AND coverage.polygons = 1
+                    THEN ST_IsValid(incoming.shape) AND ST_Contains(incoming.shape, existing.shape)
+                    ELSE false END AS point_in_polygon,
+                CASE WHEN incoming.shape && existing.shape AND GeometryType(incoming.shape) = GeometryType(existing.shape)
+                    AND GeometryType(incoming.shape) <> 'POINT' AND ST_IsValid(incoming.shape) AND ST_IsValid(existing.shape)
+                    THEN ST_Equals(incoming.shape, existing.shape) ELSE false END AS equivalent_shape
             FROM pairs JOIN incoming ON incoming.external_id = pairs.external_id JOIN existing ON existing.id = pairs.id
+            LEFT JOIN coverage ON coverage.external_id = pairs.external_id AND coverage.id = pairs.id
             ORDER BY incoming.external_id, distance_metres, existing.id
             SQL, [json_encode($records, JSON_THROW_ON_ERROR), $import->dataset_source_id]);
         $result = [];
@@ -106,17 +148,52 @@ class MunicipalIdentityService
             $source = json_decode($row->source, true, flags: JSON_THROW_ON_ERROR);
             $old = json_decode($row->source_record, true, flags: JSON_THROW_ON_ERROR);
             $context = $this->sourceContext($source);
+            $sameStreet = $this->street($old['street'] ?? null) === $this->street($source['street'] ?? null);
+            $sameAccess = $old['access_category'] === $source['access_category'];
+            $sameGeometry = $row->equivalent_shape || MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']);
+            $shift = ! $sameGeometry && $sameAccess && $sameStreet && trim($source['street'] ?? '') !== ''
+                && $source['geometry']['type'] !== 'Point' && $source['geometry']['type'] === $old['geometry']['type']
+                ? $this->vertexShift($old['geometry']['coordinates'], $source['geometry']['coordinates']) : INF;
             $result[$row->external_id][] = [
                 'id' => $row->id, 'name' => $old['street'] ?? $old['external_id'],
                 'distance_metres' => (float) $row->distance_metres,
-                'same_geometry' => MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']),
-                'same_name' => ($old['street'] ?? null) === ($source['street'] ?? null),
-                'same_type' => $old['access_category'] === $source['access_category'],
+                'previous_external_id' => $old['external_id'],
+                'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
+                    && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),
+                'similar_shape' => $shift <= 0.00001,
+                'rounding_only' => $shift <= 0.000001,
+                'same_geometry' => $sameGeometry,
+                'same_name' => $sameStreet,
+                'same_type' => $sameAccess,
                 'same_source_context' => $context !== [] && MunicipalSnapshot::fingerprint($this->sourceContext($old)) === MunicipalSnapshot::fingerprint($context),
             ];
         }
 
         return $result;
+    }
+
+    private function street(?string $street): ?string
+    {
+        return $street === null ? null : Str::lower(Str::squish($street));
+    }
+
+    /** Maximum absolute shift per WGS84 axis. Never compare across rings or different vertex counts. */
+    private function vertexShift(array $old, array $new): float
+    {
+        if (count($old) !== count($new)) {
+            return INF;
+        }
+        $shift = 0.0;
+        foreach ($new as $index => $value) {
+            $shift = max($shift, is_array($value)
+                ? $this->vertexShift($old[$index], $value)
+                : abs($value - $old[$index]));
+            if ($shift > 0.00001) {
+                return INF;
+            }
+        }
+
+        return $shift;
     }
 
     /**
@@ -130,6 +207,9 @@ class MunicipalIdentityService
         $attributes = $record['source_attributes'] ?? [];
         if (($attributes['type'] ?? null) === 'Feature' && ($attributes['id'] ?? null) === $record['external_id']) {
             unset($attributes['id']);
+            if (isset($attributes['properties']['STREET_NAME']) && $attributes['properties']['STREET_NAME'] === ($record['street'] ?? null)) {
+                $attributes['properties']['STREET_NAME'] = $this->street($record['street']);
+            }
             $featureId = $attributes['properties']['FID'] ?? null;
             if (is_int($featureId) && str_ends_with($record['external_id'], '.'.$featureId)) {
                 unset($attributes['properties']['FID']);
