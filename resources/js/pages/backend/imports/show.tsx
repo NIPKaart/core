@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GeoJSON, MapContainer, ScaleControl, Tooltip, useMap } from 'react-leaflet';
 import AutomaticPublicationNotice from './automatic-publication-notice';
+import IdentitySuggestions, { type IdentitySuggestion } from './identity-suggestions';
 import type { Dataset, Import } from './index';
 import ReviewTiles from './review-map-tiles';
 import { DeliveryOverview, IdentityReview, MapToolbar, PublishedNotice, ReviewMap, ReviewWorkspace, type MapPoint } from './review-workspace';
@@ -43,6 +44,7 @@ type Props = {
         derivations: number;
         geometry_ids: string[];
         identity_count: number;
+        identity_suggestions?: IdentitySuggestion[];
         map_points: MapPoint[];
         counts: Record<Row['status'], number>;
         blockers: string[];
@@ -268,6 +270,14 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                             ))}
                         </nav>
                         <div className="flex flex-wrap items-center gap-3">
+                            {pending && !!review.identity_suggestions?.length && (
+                                <IdentitySuggestions
+                                    key={review.token}
+                                    deliveryId={delivery.id}
+                                    token={review.token}
+                                    suggestions={review.identity_suggestions}
+                                />
+                            )}
                             {pending && remainingGeometry > 0 && (
                                 <span className="hidden text-sm text-muted-foreground lg:inline">
                                     {t('workspace.geometry_remaining', { count: remainingGeometry })}

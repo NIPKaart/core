@@ -685,3 +685,23 @@ test('delivery map legends stay in the upper left beside the review controls', (
     assert.match(corner.props.className, /left-3/);
     assert.doesNotMatch(corner.props.className, /bottom-3|right-20/);
 });
+
+test('municipal suggestions require explicit selection and one reason, without trusting a client target ID', () => {
+    const app = mount('identity-suggestions.tsx');
+    const props = {
+        deliveryId: 680,
+        token: 'current-review',
+        suggestions: [{ external_id: '003', street: 'New', previous: 'Old', previous_id: '009', contained: true, distance: 0.4 }],
+    };
+    const render = () => find(app.render(app.exports.default, props), (node) => node.type === 'Form').props.children({ processing: false, errors: {} });
+    const checkbox = find(render(), (node) => node.type === 'Checkbox');
+    assert.equal(checkbox.props.checked, false);
+    assert.equal(checkbox.props.name, 'suggestion_ids[]');
+    assert.equal(checkbox.props.value, '003');
+    assert.equal(find(render(), (node) => node.props?.type === 'submit').props.disabled, true);
+    checkbox.props.onCheckedChange(true);
+    assert.equal(find(render(), (node) => node.props?.type === 'submit').props.disabled, false);
+    assert.equal(find(render(), (node) => node.props?.name === 'reason').props.required, true);
+    assert.equal(find(render(), (node) => node.props?.name === 'review_token').props.value, props.token);
+    assert.equal(find(render(), (node) => node.props?.name === 'facility_id'), null);
+});

@@ -278,17 +278,26 @@
         "target": "Existing or new facility",
         "new": "This is a new facility",
         "save": "Save identity decision",
+        "compare_links": "Compare links",
+        "link_hint": "Select only pairs that describe the same location. Up to 100 suggestions appear at a time. Review uncertain locations individually on the map.",
+        "link_distance": "Distance between centres",
+        "link_reason": "Reason for the selected links",
+        "save_links": "Save links",
         "methods": {
             "new": "New",
             "source_id": "Known source ID",
             "geometry": "Geometry, street and access match",
             "geometry_name_type": "Exact source geometry, name and type match",
+            "point_in_polygon": "Source point inside one parking polygon on the same street",
             "source_context": "Geometry, street, access and source context match",
             "name_type_location": "Matching name, type and location",
             "review": "Review required",
-            "manual": "Manually reviewed"
+            "manual": "Manually reviewed",
+            "source_precision": "Known source ID and nearly identical shape"
         },
-        "observation_reference": "This source has changing facility IDs. Occupancy deliveries must include same-fetch identity claims or an exact catalog reference. New or ambiguous facilities do not receive occupancy updates."
+        "observation_reference": "This source has changing facility IDs. Occupancy deliveries must include same-fetch identity claims or an exact catalog reference. New or ambiguous facilities do not receive occupancy updates.",
+        "contained": "Point inside polygon, check the street name",
+        "similar": "Same street, small shape change"
     },
     "automatic": {
         "published": "Automatically published",

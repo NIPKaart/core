@@ -278,17 +278,26 @@
         "target": "Bestaande of nieuwe locatie",
         "new": "Dit is een nieuwe locatie",
         "save": "Koppeling bewaren",
+        "compare_links": "Koppelingen vergelijken",
+        "link_hint": "Vink alleen koppelingen aan die dezelfde locatie beschrijven. Je ziet maximaal 100 voorstellen per keer. Bij twijfel kun je de locaties apart op de kaart beoordelen.",
+        "link_distance": "Afstand tussen middelpunten",
+        "link_reason": "Reden voor de gekozen koppelingen",
+        "save_links": "Koppelingen bewaren",
         "methods": {
             "new": "Nieuw",
             "source_id": "Bekende bron-ID",
             "geometry": "Geometrie, straat en toegang komen overeen",
             "geometry_name_type": "Exacte brongeometrie, naam en type komen overeen",
+            "point_in_polygon": "Bronpunt binnen één parkeervlak aan dezelfde straat",
             "source_context": "Geometrie, straat, toegang en broncontext komen overeen",
             "name_type_location": "Naam, type en locatie komen overeen",
             "review": "Beoordeling nodig",
-            "manual": "Handmatig beoordeeld"
+            "manual": "Handmatig beoordeeld",
+            "source_precision": "Bekende bron-ID en vrijwel identieke vorm"
         },
-        "observation_reference": "Deze bron heeft veranderende locatie-ID’s. Bezettingsleveringen moeten kenmerken uit dezelfde bronophaling of een exacte catalogusverwijzing meesturen. Nieuwe of twijfelachtige locaties krijgen nog geen bezetting."
+        "observation_reference": "Deze bron heeft veranderende locatie-ID’s. Bezettingsleveringen moeten kenmerken uit dezelfde bronophaling of een exacte catalogusverwijzing meesturen. Nieuwe of twijfelachtige locaties krijgen nog geen bezetting.",
+        "contained": "Punt binnen vlak, controleer de straatnaam",
+        "similar": "Zelfde straat, kleine vormwijziging"
     },
     "automatic": {
         "published": "Automatisch gepubliceerd",
