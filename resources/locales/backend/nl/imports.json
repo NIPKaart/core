@@ -272,6 +272,20 @@
     },
     "live_stale": "De laatste live meting is van {{time}}. Er komen geen nieuwe metingen binnen; bezoekers zien de bezetting als verouderd.",
     "identity": {
+        "attributes": "Bronkenmerken vergelijken",
+        "shape": "Vorm",
+        "citation": "Regeling",
+        "extent": "Wegvak (EXTENT_NO)",
+        "occupied": "Al gekoppeld aan bron-ID {{id}} in deze levering. Controleer die koppeling voordat je deze locatie opnieuw kiest.",
+        "in_use": "In gebruik",
+        "inside": "Het oude punt ligt in het vak",
+        "boundary": "Het oude punt ligt op de rand",
+        "outside": "Het oude punt ligt buiten het vak",
+        "edge": "Afstand tot de rand",
+        "identical": "De broncoördinaten zijn identiek. Controleer ook de regeling.",
+        "equivalent": "De vormen vallen samen, maar de coördinatenreeks verschilt.",
+        "show_existing": "Bestaande locatie tonen",
+        "hide_existing": "Bestaande locatie verbergen",
         "title": "Locatiekoppeling",
         "review": "Koppeling beoordelen",
         "hint": "Vergelijk de bronlocatie met bestaande locaties. Afstand alleen bewijst niet dat het dezelfde parkeerlocatie is. Een beslissing verandert pas na publicatie de gegevens.",
@@ -296,6 +310,7 @@
             "source_precision": "Bekende bron-ID en vrijwel identieke vorm"
         },
         "observation_reference": "Deze bron heeft veranderende locatie-ID’s. Bezettingsleveringen moeten kenmerken uit dezelfde bronophaling of een exacte catalogusverwijzing meesturen. Nieuwe of twijfelachtige locaties krijgen nog geen bezetting.",
+        "near_edge": "Punt buiten het vak, circa {{cm}} cm van de rand",
         "contained": "Punt binnen vlak, controleer de straatnaam",
         "similar": "Zelfde straat, kleine vormwijziging"
     },

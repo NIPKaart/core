@@ -40,7 +40,7 @@ import { CircleMarker, GeoJSON, MapContainer, Marker, ScaleControl, Tooltip, use
 import type { Import } from './index';
 import ReviewTiles from './review-map-tiles';
 import SourceComparison, { MissingSourceNotice } from './source-comparison';
-import { claimCapacity, claimTitle, geometryIssue, reviewGeometries, type Row } from './source-record';
+import { claimCapacity, claimTitle, geometryIssue, reviewDistance, reviewGeometries, sourceProperties, type Row } from './source-record';
 
 export type MapPoint = {
     external_id: string;
@@ -397,6 +397,7 @@ export function ReviewWorkspace({
     const [candidateChoice, setCandidateChoice] = useState({ key: '', id: '' });
     const candidateId = candidateChoice.key === rowKey ? candidateChoice.id : (row?.identity?.facility_id ?? row?.identity?.candidates[0]?.id ?? '');
     const editable = delivery.state === 'pending' && !delivery.superseded;
+    const selected = row?.identity?.candidates.find((item) => item.id === candidateId);
     const identityFormId = `delivery-identity-${delivery.id}`;
     const needsIdentity =
         editable && row?.identity && (row.identity.method === 'review' || (row.identity.method === 'manual' && filter !== 'geometry'));
@@ -582,7 +583,15 @@ export function ReviewWorkspace({
                                                     <p className="mb-3 text-xs text-muted-foreground">{t('geometry_help')}</p>
                                                 )}
                                                 <SourceComparison
-                                                    row={row}
+                                                    row={
+                                                        needsIdentity && row.after
+                                                            ? {
+                                                                  ...row,
+                                                                  before: selected?.source ?? null,
+                                                                  fields: selected?.same_geometry ? [] : ['geometry'],
+                                                              }
+                                                            : row
+                                                    }
                                                     onShowMap={() =>
                                                         document.getElementById('review-map')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
                                                     }
@@ -694,9 +703,18 @@ export function IdentityDecision({
     onSaved?: (page: Page) => void;
     onBusyChange?: (saving: boolean) => void;
 }) {
-    const { t } = useTranslation('backend/imports');
+    const { t, i18n } = useTranslation('backend/imports');
     const identity = row.identity!;
     const candidate = identity.candidates.find((item) => item.id === target);
+    const source = row.after ?? row.before;
+    const previous = candidate?.source;
+    const evidence = [
+        [t('identity.shape'), source?.geometry?.type, previous?.geometry?.type],
+        [t('fields.access_category'), source?.access_category, previous?.access_category],
+        [t('comparison_orientation'), source?.orientation, previous?.orientation],
+        [t('identity.citation'), sourceProperties(source).CITATION, sourceProperties(previous).CITATION],
+        [t('identity.extent'), sourceProperties(source).EXTENT_NO, sourceProperties(previous).EXTENT_NO],
+    ] as const;
     return (
         <Form
             id={formId}
@@ -728,6 +746,19 @@ export function IdentityDecision({
                                     </tr>
                                 </thead>
                                 <tbody>
+                                    {evidence.map(([label, left, right]) =>
+                                        left == null && right == null ? null : (
+                                            <tr key={label} className="border-b">
+                                                <th scope="row" className="py-2 font-normal text-muted-foreground">
+                                                    {label}
+                                                </th>
+                                                <td className={cn('p-2 break-words', left !== right && 'bg-amber-500/10 font-semibold')}>
+                                                    {String(left ?? t('unknown'))}
+                                                </td>
+                                                <td className="p-2 break-words">{String(right ?? t('unknown'))}</td>
+                                            </tr>
+                                        ),
+                                    )}
                                     {claimTitle(row.after ?? row.before) !== candidate.name && (
                                         <tr className="border-b">
                                             <th scope="row" className="py-3 font-normal text-muted-foreground">
@@ -755,14 +786,30 @@ export function IdentityDecision({
                                     </tr>
                                 </tbody>
                             </table>
-                            {candidate.same_type === false && (
+                            {candidate.assigned_to && (
+                                <p role="status" className="rounded-md bg-amber-500/10 p-2 text-xs break-words">
+                                    {t('identity.occupied', { id: candidate.assigned_to })}
+                                </p>
+                            )}
+                            {candidate.point_relation && candidate.edge_distance != null && (
+                                <p className="text-xs">
+                                    {t(`identity.${candidate.point_relation}`)} · {t('identity.edge')}{' '}
+                                    {reviewDistance(candidate.edge_distance, i18n.language)}
+                                </p>
+                            )}
+                            {candidate.same_geometry && !candidate.source.facility_type && (
+                                <p className="text-xs">{t(candidate.literal_geometry ? 'identity.identical' : 'identity.equivalent')}</p>
+                            )}
+                            {candidate.same_type === false && candidate.source.facility_type && (
                                 <Badge variant="outline" className="border-amber-200 text-amber-800 dark:border-amber-800 dark:text-amber-200">
                                     {t('workspace.type_differs')}
                                 </Badge>
                             )}
                             <div className="flex justify-between text-xs">
-                                <span className="text-muted-foreground">{t('workspace.distance')}</span>
-                                <span>{Math.round(candidate.distance_metres)} m</span>
+                                <span className="text-muted-foreground">
+                                    {t(candidate.source.facility_type ? 'workspace.distance' : 'identity.link_distance')}
+                                </span>
+                                <span>{reviewDistance(candidate.distance_metres, i18n.language)}</span>
                             </div>
                         </div>
                     )}
@@ -800,7 +847,8 @@ export function IdentityDecision({
                             <SelectContent>
                                 {identity.candidates.map((item) => (
                                     <SelectItem key={item.id} value={item.id}>
-                                        {item.name} · {Math.round(item.distance_metres)} m
+                                        #{item.source?.external_id ?? item.id} · {item.name} · {reviewDistance(item.distance_metres, i18n.language)}
+                                        {item.assigned_to ? ` · ${t('identity.in_use')}` : ''}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
@@ -856,6 +904,7 @@ export function ReviewMap({
     const [style, setStyle] = useState<MapStyle>(workspace ? 'satellite' : 'streets');
     const [fit, setFit] = useState(0);
     const [layers, setLayers] = useState(['source', 'proposed']);
+    const [hiddenCandidate, setHiddenCandidate] = useState('');
     const imagery = useAerialImagery();
     const geometries = useMemo(() => reviewGeometries(row, candidateId), [row, candidateId]);
     const candidate = row.identity?.candidates.find((item) => item.id === candidateId);
@@ -904,10 +953,15 @@ export function ReviewMap({
                             <span className="size-2 rounded-full bg-blue-600" />
                             {t('workspace.incoming')}
                         </span>
-                        <span className="inline-flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            className="inline-flex cursor-pointer items-center gap-1.5 underline"
+                            aria-pressed={hiddenCandidate !== candidateId}
+                            onClick={() => setHiddenCandidate(hiddenCandidate === candidateId ? '' : candidateId)}
+                        >
                             <span className="size-2 rounded-full bg-amber-600" />
-                            {t('workspace.existing')}
-                        </span>
+                            {t(hiddenCandidate === candidateId ? 'identity.show_existing' : 'identity.hide_existing')}
+                        </button>
                     </div>
                 )}
                 {row.geometry_derivation && (
@@ -996,11 +1050,11 @@ export function ReviewMap({
                     {!labelAt && <Tooltip>{t('workspace.incoming')}</Tooltip>}
                 </Marker>
                 {[candidate].map((candidate) => {
-                    if (!candidate?.source) return null;
+                    if (!candidate?.source || hiddenCandidate === candidateId) return null;
                     const geometry = candidate.source.geometry;
                     const label = (
                         <Tooltip>
-                            {candidate.name} · {Math.round(candidate.distance_metres)} m · {candidate.id}
+                            {candidate.name} · #{candidate.source.external_id}
                         </Tooltip>
                     );
                     return geometry.type === 'Point' ? (

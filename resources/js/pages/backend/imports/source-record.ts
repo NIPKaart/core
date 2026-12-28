@@ -3,6 +3,8 @@ import type { Geometry, GeometryCollection, LineString, MultiLineString, MultiPo
 export type Claim = {
     source_updated_at?: string | null;
     external_id: string;
+    access_category?: 'unknown' | 'general';
+    orientation?: 'angle' | 'parallel' | 'perpendicular' | null;
     street?: string | null;
     number?: number | null;
     /** The source's own shape, as the delivery contract accepts it. */
@@ -36,7 +38,19 @@ export type Row = {
     identity?: {
         method: string;
         facility_id: string | null;
-        candidates: { id: string; name: string; distance_metres: number; same_name: boolean; same_type: boolean; source?: Claim | null }[];
+        candidates: {
+            id: string;
+            name: string;
+            distance_metres: number;
+            assigned_to?: string | null;
+            same_geometry?: boolean;
+            literal_geometry?: boolean;
+            point_relation?: 'inside' | 'boundary' | 'outside' | null;
+            edge_distance?: number | null;
+            same_name: boolean;
+            same_type: boolean;
+            source?: Claim | null;
+        }[];
         decision: { reason: string } | null;
     };
     external_id: string;
@@ -86,4 +100,15 @@ export function geometryIssue(reason: string): { kind: GeometryIssueKind; point:
         kind: kinds.find(([text]) => label.includes(text))?.[1] ?? 'other',
         point: match ? { longitude: Number(match[2]), latitude: Number(match[3]) } : null,
     };
+}
+
+export function reviewDistance(metres: number, locale: string): string {
+    if (metres > 0 && metres < 0.01) return '< 1 cm';
+    return metres > 0 && metres < 1 ? Math.round(metres * 100) + ' cm' : metres.toLocaleString(locale, { maximumFractionDigits: 1 }) + ' m';
+}
+
+export function sourceProperties(claim: Claim | null | undefined): Record<string, unknown> {
+    const attributes = claim?.source_attributes;
+    const values = attributes?.type === 'Feature' ? attributes.properties : attributes;
+    return values && typeof values === 'object' && !Array.isArray(values) ? (values as Record<string, unknown>) : {};
 }

@@ -705,3 +705,11 @@ test('municipal suggestions require explicit selection and one reason, without t
     assert.equal(find(render(), (node) => node.props?.name === 'review_token').props.value, props.token);
     assert.equal(find(render(), (node) => node.props?.name === 'facility_id'), null);
 });
+
+test('submetre distances are distinguishable from identical positions', () => {
+    const { reviewDistance } = mount('source-record.ts').exports;
+    assert.equal(reviewDistance(0, 'nl'), '0 m');
+    assert.equal(reviewDistance(0.001, 'nl'), '< 1 cm');
+    assert.equal(reviewDistance(0.152, 'nl'), '15 cm');
+    assert.equal(reviewDistance(5.36, 'nl'), '5,4 m');
+});

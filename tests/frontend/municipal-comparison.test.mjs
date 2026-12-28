@@ -10,11 +10,16 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const translations = JSON.parse(readFileSync(new URL('../../resources/locales/backend/en/imports.json', import.meta.url), 'utf8'));
 const source = ts.transpileModule(readFileSync(new URL('../../resources/js/pages/backend/imports/source-comparison.tsx', import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
+const records = { exports: {} };
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../../resources/js/pages/backend/imports/source-record.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, records);
 const context = {
     exports: {},
     require: (name) => {
+        if (name === './source-record') return records.exports;
         if (name === '@/utils/translation') return { translateSourceValue: (_, key, options) => key.split('.').reduce((value, part) => value?.[part], translations) ?? options?.defaultValue ?? 'Unknown' };
         if (name === 'react-i18next')
             return { useTranslation: () => ({ t: (key) => key.split('.').reduce((value, part) => value?.[part], translations) ?? key }) };
@@ -72,4 +77,12 @@ test('offstreet facilities compare only what defines a facility', () => {
     assert.match(html, /<span class="[^"]*font-semibold[^"]*">Byzantium garage<\/span>/);
     assert.match(html, /Facility type/);
     assert.doesNotMatch(html, /capacity|Accessible|Street|Restrictions|regimes/i);
+});
+
+test('compares the selected regulation attributes and keeps the raw feature geometry out of the table', () => {
+    const rule = (citation) => ({ source_attributes: { type: 'Feature', properties: { CITATION: citation, EXTENT_NO: 0 }, geometry: 'raw coordinates' } });
+    const html = render(rule('earlier'), rule('later'));
+    assert.match(html, /CITATION.*earlier.*later/);
+    assert.match(html, /EXTENT_NO.*>0</);
+    assert.doesNotMatch(html, /raw coordinates/);
 });
