@@ -406,3 +406,38 @@ it('distinguishes equivalent linework, coordinate noise and actual movement', fu
     expect($identities[2]['suggested_id'])->not->toBeNull();
     expect($identities[3]['suggested_id'])->toBeNull();
 });
+
+it('preserves literal street matches when normalization makes coincident claims indistinguishable', function () {
+    $record = function (int $id, string $street): array {
+        $record = identityMunicipalFeatureRecord($id, 'same regulation');
+        $record['street'] = $street;
+        $record['source_attributes']['properties']['STREET_NAME'] = $street;
+
+        return $record;
+    };
+    [$service, $import] = reviewMunicipalTransition(
+        [$record(1, 'Emils gata'), $record(2, 'Emils Gata')],
+        [$record(101, 'Emils Gata'), $record(102, 'Emils gata'), $record(103, 'EMILS GATA')],
+    );
+
+    $ids = ParkingMunicipal::pluck('id', 'external_id');
+    $rows = $service->review($import)['identities'];
+    expect(array_column($rows, 'facility_id'))->toBe([$ids['LTFR_P_RORELSEHINDRADE.2'], $ids['LTFR_P_RORELSEHINDRADE.1'], null]);
+    expect($rows[2]['method'])->toBe('review');
+});
+
+it('requires stable bay details and a known ID for rounding on unnamed polygons', function () {
+    $bay = fn (string $id, float $x): array => [...identityPolygon($id, $x), 'street' => null, 'number' => 1, 'orientation' => 'parallel'];
+    [$service, $import] = reviewMunicipalTransition(
+        [$bay('stable', 4.9), $bay('changed', 4.901), $bay('old', 4.902), $bay('unknown', 4.903)],
+        [
+            $bay('stable', 4.9000004),
+            [...$bay('changed', 4.9010004), 'orientation' => 'angle'],
+            $bay('new', 4.9020004),
+            [...$bay('unknown', 4.9030004), 'number' => null],
+        ],
+    );
+    $rows = $service->review($import)['identities'];
+    expect(array_column($rows, 'method'))->toBe(['source_precision', 'review', 'review', 'review']);
+    expect(array_column($rows, 'suggested_id'))->toBe([null, null, null, null]);
+});

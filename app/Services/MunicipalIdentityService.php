@@ -39,8 +39,16 @@ class MunicipalIdentityService
             }
             $exact = array_values(array_filter($options, fn (array $option): bool => $option['same_geometry'] && $option['same_name'] && $option['same_type']));
             $context = array_values(array_filter($exact, fn (array $option): bool => $option['same_source_context']));
+            // Normalization can collapse separate regulations. Prefer literal evidence within a tie.
+            if (count($exact) > 1 && count($context) !== 1) {
+                $literal = array_values(array_filter($context ?: $exact, fn (array $option): bool => $option['literal_match']));
+                if ($literal !== []) {
+                    $exact = $literal;
+                    $context = array_values(array_filter($literal, fn (array $option): bool => $option['same_source_context']));
+                }
+            }
             $known = collect($options)->firstWhere('id', $knownId);
-            $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape']));
+            $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape'] || ($option['rounding_only'] && $option['id'] === $knownId)));
             $match = $exact === [] && count($matches) === 1 ? $matches[0] : null;
             if ($knownId !== null && $knownId !== ($match['id'] ?? null)) {
                 $match = null;
@@ -150,8 +158,14 @@ class MunicipalIdentityService
             $context = $this->sourceContext($source);
             $sameStreet = $this->street($old['street'] ?? null) === $this->street($source['street'] ?? null);
             $sameAccess = $old['access_category'] === $source['access_category'];
-            $sameGeometry = $row->equivalent_shape || MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']);
-            $shift = ! $sameGeometry && $sameAccess && $sameStreet && trim($source['street'] ?? '') !== ''
+            $literalGeometry = MunicipalSnapshot::fingerprint($old['geometry']) === MunicipalSnapshot::fingerprint($source['geometry']);
+            $sameGeometry = $row->equivalent_shape || $literalGeometry;
+            $named = trim($source['street'] ?? '') !== '';
+            $unnamedBay = ($source['street'] ?? null) === null && ($old['street'] ?? null) === null
+                && $source['geometry']['type'] === 'Polygon' && $source['external_id'] === $old['external_id']
+                && $source['number'] !== null && $source['number'] === ($old['number'] ?? null)
+                && $source['orientation'] !== null && $source['orientation'] === ($old['orientation'] ?? null);
+            $shift = ! $sameGeometry && $sameAccess && $sameStreet && ($named || $unnamedBay)
                 && $source['geometry']['type'] !== 'Point' && $source['geometry']['type'] === $old['geometry']['type']
                 ? $this->vertexShift($old['geometry']['coordinates'], $source['geometry']['coordinates']) : INF;
             $result[$row->external_id][] = [
@@ -160,7 +174,8 @@ class MunicipalIdentityService
                 'previous_external_id' => $old['external_id'],
                 'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
                     && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),
-                'similar_shape' => $shift <= 0.00001,
+                'literal_match' => $literalGeometry && ($source['street'] ?? null) === ($old['street'] ?? null),
+                'similar_shape' => $named && $shift <= 0.00001,
                 'rounding_only' => $shift <= 0.000001,
                 'same_geometry' => $sameGeometry,
                 'same_name' => $sameStreet,
