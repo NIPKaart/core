@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 
-/** Eindhoven publishes points without a stated licence; the collector delivers them as-is (ADR 0013). */
+/** Historical point description, before the E6a polygon inventory. */
 function eindhovenDescription(): array
 {
     return DatasetSourceFactory::municipalDescription([
@@ -122,3 +122,41 @@ it('rejects invalid point deliveries without staging or publishing', function (C
     'incomplete' => fn (&$data) => $data['complete'] = false,
     'fractional capacity' => fn (&$data) => $data['records'][0]['number'] = 1.5,
 ]);
+
+it('stages the revised Eindhoven E6a polygons under the existing registration after reapproval', function () {
+    $source = eindhovenSource();
+    $data = eindhovenDelivery();
+    $data['source']['name'] = 'Eindhoven algemene gehandicaptenparkeerplaatsen';
+    $data['source']['attribution'] = 'Gemeente Eindhoven, algemene gehandicaptenparkeerplaatsen (E6a).';
+    $geometry = ['type' => 'Polygon', 'coordinates' => [[[5.47, 51.43], [5.471, 51.43], [5.471, 51.431], [5.47, 51.43]]]];
+    $data['records'] = [[
+        'external_id' => '473', 'geometry' => $geometry, 'access_category' => 'general',
+        'street' => 'Edenstraat', 'number' => null, 'orientation' => null, 'source_updated_at' => null,
+        'source_attributes' => [
+            'objectid' => 473, 'straatnaam' => 'Edenstraat', 'type' => 'e6a',
+            'type_parkeerplaats' => 'Algemene gehandicaptenparkeerplaats',
+            'geo_shape' => ['type' => 'Feature', 'geometry' => $geometry],
+        ],
+    ]];
+    $json = getenv('EINDHOVEN_ACCEPTANCE_FILE') ? file_get_contents(getenv('EINDHOVEN_ACCEPTANCE_FILE')) : json_encode($data, JSON_THROW_ON_ERROR);
+    $snapshot = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+    $service = app(MunicipalImportService::class);
+
+    expect(fn () => $service->intakeFromStorage($json, $source->code, $snapshot['delivery_id']))->toThrow(ValidationException::class);
+    $this->assertDatabaseCount('dataset_imports', 0);
+
+    $source->update(DatasetSource::attributesFromDescription($data['source']));
+    $import = $service->intakeFromStorage($json, $source->code, $snapshot['delivery_id']);
+    expect($import->records)->toHaveCount($snapshot['source_count']);
+    foreach ($import->records as $record) {
+        $claim = $record['source'];
+        expect($claim['access_category'])->toBe('general')
+            ->and($claim['source_attributes']['type'])->toBe('e6a')
+            ->and($claim['geometry']['type'])->toBe('Polygon')
+            ->and($claim['geometry'])->toEqual($claim['source_attributes']['geo_shape']['geometry'])
+            ->and($claim['external_id'])->toBe((string) $claim['source_attributes']['objectid'])
+            ->and($claim['number'])->toBeNull()
+            ->and($claim['source_updated_at'])->toBeNull();
+    }
+    $this->assertDatabaseCount('parking_municipal_spaces', 0);
+});
