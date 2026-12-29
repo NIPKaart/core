@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\DatasetImport;
 use App\Models\ParkingMunicipal;
 use App\Support\MunicipalSnapshot;
+use App\Support\StockholmRegulation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -33,6 +34,22 @@ class MunicipalIdentityService
         foreach ($candidates as $options) {
             foreach ($options as $option) {
                 $candidateCounts[$option['id']] = ($candidateCounts[$option['id']] ?? 0) + 1;
+            }
+        }
+        $regulations = [];
+        $incoming = [];
+        if (StockholmRegulation::appliesTo($import->datasetSource)) {
+            foreach ($spaces as $space) {
+                $key = StockholmRegulation::key($space->source_record ?? []);
+                if ($key !== null) {
+                    $regulations[$key][] = $space->id;
+                }
+            }
+            foreach ($import->records as $record) {
+                $key = StockholmRegulation::key($record['source']);
+                if ($key !== null) {
+                    $incoming[$key][] = $record['source']['external_id'];
+                }
             }
         }
         $reserved = [];
@@ -79,6 +96,14 @@ class MunicipalIdentityService
                 $method = 'review';
             }
             $literal = $method === 'source_id' || ($id !== null && $exact !== []);
+            if ($regulations !== [] && $method === 'review' && $knownId === null && count($exact) > 1 && $context === []) {
+                $key = StockholmRegulation::key($record['source']);
+                $targets = $regulations[$key] ?? [];
+                if (count($targets) === 1 && count($incoming[$key] ?? []) === 1 && in_array($targets[0], array_column($exact, 'id'), true)) {
+                    $id = $targets[0];
+                    $method = 'source_context';
+                }
+            }
             $decision = $decisions[hash('sha256', $externalId)] ?? null;
             if ($decision !== null) {
                 $id = $decision['facility_id'];

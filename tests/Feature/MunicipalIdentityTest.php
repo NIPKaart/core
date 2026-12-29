@@ -505,3 +505,57 @@ it('flags a candidate already assigned outside the review filter', function () {
     $this->actingAs($user)->get(route('app.imports.show', [$import, 'filter' => 'identity']))->assertInertia(fn (Assert $page) => $page
         ->has('review.rows', 1)->where('review.rows.0.identity.candidates.0.assigned_to', 'retained'));
 });
+
+function stockholmRule(int $fid, string $citation, string $rate, ?string $address = null): array
+{
+    $record = stockholmLineClaim($fid, 'Emils gata', $citation);
+    $record['source_attributes']['properties'] += [
+        'RDT_URL' => 'https://example.test/'.$citation, 'VALID_FROM' => '2025-01-01', 'PARKING_RATE' => $rate,
+    ];
+    if ($address !== null) {
+        $record['source_attributes']['properties']['ADDRESS'] = $address;
+    }
+
+    return $record;
+}
+
+function stockholmTransition(array $old, array $new): array
+{
+    $dataset = ['code' => 'se-stockholm', 'selection' => 'prorelsehindrad-all'];
+    DatasetSource::factory()->create($dataset);
+    $user = identityMunicipalReviewer();
+    $service = app(MunicipalImportService::class);
+    $delivery = fn (array $records): string => json_encode([
+        ...identityMunicipalDelivery($records), 'dataset' => $dataset['code'], 'selection' => $dataset['selection'],
+    ], JSON_THROW_ON_ERROR);
+    $first = $service->intake($delivery($old), $user);
+    $service->decide($first, $user, 'publish', null, $service->review($first)['token']);
+    test()->travel(5)->minutes();
+
+    return [$service, $service->intake($delivery($new), $user), $user];
+}
+
+it('retains the right Stockholm regulation when tariff and address placeholder change', function () {
+    [$service, $import] = stockholmTransition(
+        [stockholmRule(1, 'A', '1', '<Adress saknas>'), stockholmRule(2, 'B', '2', '<Adress saknas>')],
+        [stockholmRule(11, 'B', '1'), stockholmRule(12, 'A', '2')],
+    );
+    $review = $service->review($import);
+    expect($review['counts']['conflict'])->toBe(0)
+        ->and(array_column($review['identities'], 'facility_id'))->toBe(ParkingMunicipal::orderByDesc('external_id')->pluck('id')->all())
+        ->and($review['rows'][0]['after']['source_attributes']['properties']['PARKING_RATE'])->toBe('1')
+        ->and($review['rows'][0]['fields'])->toContain('source_attributes');
+});
+
+it('does not infer a Stockholm regulation across competing claims or meaningful changes', function (string $case) {
+    $old = [stockholmRule(1, 'A', '1'), stockholmRule(2, $case === 'old duplicate' ? 'A' : 'B', '2')];
+    $new = [stockholmRule(11, 'A', '3', $case === 'address' ? 'Gatan 2' : null)];
+    if ($case === 'incoming duplicate') {
+        $new[] = stockholmRule(12, 'A', '4');
+    }
+    if ($case === 'hours') {
+        $new[0]['source_attributes']['properties']['START_TIME'] = '09:00';
+    }
+    [$service, $import] = $case === 'another source' ? reviewMunicipalTransition($old, $new) : stockholmTransition($old, $new);
+    expect($service->review($import)['counts']['conflict'])->toBe(count($new));
+})->with(['old duplicate', 'incoming duplicate', 'address', 'hours', 'another source']);
