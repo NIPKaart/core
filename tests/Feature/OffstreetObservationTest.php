@@ -116,6 +116,16 @@ it('resumes after the last processed key so a delivery is never applied twice', 
     expect($this->bucket->count())->toBe(0);
 });
 
+it('compares precise retrieval times when both offstreet measurements are undated', function () {
+    $time = now()->subSecond()->setMicrosecond(123456);
+    $this->garage->forceFill(['observed_at' => null, 'observation_fetched_at' => $time, 'free_space' => 50])->save();
+    $json = observationDelivery([observation(['observed_at' => null])], ['fetched_at' => $time->copy()->subMicrosecond()->toISOString()]);
+
+    ingestObservations($this->bucket, [observationKey('20260928T100200Z')], $json);
+
+    expect($this->garage->fresh())->free_space->toBe(50)->observation_fetched_at->toEqual($time);
+});
+
 it('never lets an older, equal or undated measurement replace a newer one', function (array $record, int $expected) {
     $this->garage->forceFill(['api_state' => ApiState::OK, 'free_space' => 50, 'observed_at' => now()->subMinutes(2), 'observation_fetched_at' => now()->subMinutes(2)])->save();
 
@@ -225,7 +235,7 @@ it('tells open pages about applied observations, and stays quiet when nothing ch
     ]));
     Event::assertDispatchedTimes(OffstreetObservationsApplied::class, 1);
     Event::assertDispatched(OffstreetObservationsApplied::class, fn (OffstreetObservationsApplied $event) => $event->broadcastWith() === ['garage_ids' => [$this->garage->id]]);
-    expect($hidden->fresh()->free_space)->toBe(37)->and($current->fresh()->observed_at)->toEqual(now()->startOfSecond());
+    expect($hidden->fresh()->free_space)->toBe(37)->and($current->fresh()->observed_at)->toEqual(now());
     Event::assertDispatched(DatasetDataChanged::class, fn (DatasetDataChanged $event) => $event->broadcastWith() === ['scope' => 'observations', 'target_type' => 'offstreet']
         && $event->broadcastOn()[0]->name === 'private-datasets');
 });

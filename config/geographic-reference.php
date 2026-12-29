@@ -84,7 +84,12 @@ return [
         'GA' => ['name' => 'Gabon'],
         'GM' => ['name' => 'Gambia'],
         'GE' => ['name' => 'Georgia'],
-        'DE' => ['name' => 'Germany'],
+        'DE' => [
+            'name' => 'Germany',
+            'subdivisions' => [
+                'DE-NW' => 'Nordrhein-Westfalen',
+            ],
+        ],
         'GH' => ['name' => 'Ghana'],
         'GI' => ['name' => 'Gibraltar'],
         'GR' => ['name' => 'Greece'],

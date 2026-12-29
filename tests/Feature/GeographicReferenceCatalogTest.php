@@ -12,7 +12,7 @@ it('installs the baseline geography on an empty database', function () {
     $this->seed();
 
     $this->assertDatabaseCount('countries', 249);
-    $this->assertDatabaseCount('provinces', 13);
+    $this->assertDatabaseCount('provinces', 14);
 
     $netherlands = Country::where('code', 'NL')->sole();
     expect($netherlands->provinces()->orderBy('geocode')->pluck('geocode')->all())->toBe([
@@ -41,5 +41,5 @@ it('fills missing geography without replacing existing records or their links', 
     expect($space->fresh())->country_id->toBe($country->id)->province_id->toBe($province->id)->municipality_id->toBe($municipality->id);
     expect($country->provinces()->where('geocode', 'NL-UT')->sole()->name)->toBe('Utrecht');
     $this->assertDatabaseCount('countries', 249);
-    $this->assertDatabaseCount('provinces', 14);
+    $this->assertDatabaseCount('provinces', 15);
 });

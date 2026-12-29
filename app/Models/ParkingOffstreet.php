@@ -18,6 +18,8 @@ class ParkingOffstreet extends Model
 
     protected $table = 'parking_offstreet_spaces';
 
+    protected $dateFormat = 'Y-m-d H:i:s.u';
+
     protected $primaryKey = 'id';
 
     protected $keyType = 'string';
