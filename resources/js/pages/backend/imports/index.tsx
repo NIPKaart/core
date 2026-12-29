@@ -16,8 +16,9 @@ import AppLayout from '@/layouts/app-layout';
 import type { PaginatedResponse } from '@/types';
 import { Form, Head, Link, router } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { FileUp, Search } from 'lucide-react';
+import { FileUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useImportSearch } from './import-search';
 import { SourceType, type SourceRow } from './source-status';
 import SourceTable, { type SourceFilters, type SourceSummary } from './source-table';
 
@@ -54,6 +55,7 @@ type Props = {
 export default function Index({ datasets, sources, summary, countries, imports, filters }: Props) {
     const { t } = useTranslation('backend/imports');
     const showingSources = filters.tab !== 'deliveries';
+    const search = useImportSearch(index.url(), 'q', filters.q, { state: filters.state, dataset: filters.dataset, tab: 'deliveries' });
     useImportUpdates(showingSources ? ['datasets', 'sources', 'summary', 'countries'] : ['datasets', 'summary', 'imports'], summary.processing, {
         observationProps: showingSources ? ['sources', 'summary', 'counts'] : ['summary', 'counts'],
     });
@@ -180,45 +182,9 @@ export default function Index({ datasets, sources, summary, countries, imports, 
                             }
                             enableSorting={false}
                             onRowClick={(item) => router.visit(show(item.id))}
-                            search={
-                                <Form
-                                    action={index.url()}
-                                    method="get"
-                                    options={{ preserveState: true, preserveScroll: true }}
-                                    className="relative w-full sm:max-w-sm"
-                                >
-                                    <input type="hidden" name="state" value={filters.state} />
-                                    <input type="hidden" name="tab" value="deliveries" />
-                                    {filters.dataset && <input type="hidden" name="dataset" value={filters.dataset} />}
-                                    <Input
-                                        key={filters.q}
-                                        className="w-full pl-9"
-                                        name="q"
-                                        defaultValue={filters.q}
-                                        maxLength={200}
-                                        placeholder={t('search_sources')}
-                                        aria-label={t('search_sources')}
-                                    />
-                                    <button
-                                        type="submit"
-                                        className="absolute inset-y-0 left-0 flex w-9 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                        aria-label={t('search')}
-                                    >
-                                        <Search className="size-4" aria-hidden="true" />
-                                    </button>
-                                </Form>
-                            }
+                            search={search.field(t('search_sources'), 'relative w-full sm:max-w-sm')}
                             filters={
-                                <Select
-                                    value={filters.state}
-                                    onValueChange={(state) =>
-                                        router.get(
-                                            index.url(),
-                                            { q: filters.q, state, dataset: filters.dataset, tab: 'deliveries' },
-                                            { preserveState: true, preserveScroll: true },
-                                        )
-                                    }
-                                >
+                                <Select value={filters.state} onValueChange={(state) => search.visit({ state })}>
                                     <SelectTrigger aria-label={t('status')} className="w-full sm:w-[200px]">
                                         <SelectValue />
                                     </SelectTrigger>

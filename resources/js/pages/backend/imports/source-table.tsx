@@ -5,15 +5,15 @@ import { DataTable } from '@/components/tables/data-table';
 import type { DataTableFeatures } from '@/components/tables/features';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { PaginatedResponse } from '@/types';
-import { Form, Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ChevronRight, Search } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useImportSearch } from './import-search';
 import SourceSheet from './source-sheet';
 import { SOURCE_STATUSES, SourceStatus, SourceType, type SourceRow, type SourceStatusKey } from './source-status';
 
@@ -43,16 +43,11 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
     const [selectedId, setSelectedId] = useState<number | null>(filters.source ?? null);
     const selected = sources.data.find((source) => source.id === selectedId) ?? null;
     const filtered = filters.search !== '' || filters.status !== 'all' || filters.type !== 'all' || filters.country !== null;
-    const visit = (changes: Partial<SourceFilters>) =>
-        router.get(
-            index.url(),
-            Object.fromEntries(
-                Object.entries({ ...filters, ...changes }).filter(
-                    ([key, value]) => key !== 'source' && value !== null && value !== '' && !(key !== 'search' && value === 'all'),
-                ),
-            ),
-            { preserveState: true, preserveScroll: true },
-        );
+    const { field, visit } = useImportSearch(index.url(), 'search', filters.search, {
+        status: filters.status === 'all' ? null : filters.status,
+        type: filters.type === 'all' ? null : filters.type,
+        country: filters.country,
+    });
 
     const columns: ColumnDef<DataTableFeatures, SourceRow>[] = [
         {
@@ -150,7 +145,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                             key={chip.status}
                             type="button"
                             aria-pressed={active}
-                            onClick={() => visit({ status: active ? 'all' : chip.status })}
+                            onClick={() => visit({ status: active ? null : chip.status })}
                             className={cn(
                                 'flex min-h-11 flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring',
                                 active && 'border-primary bg-muted/60',
@@ -181,34 +176,9 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                 }
                 toolbar={
                     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-                        <Form
-                            action={index.url()}
-                            method="get"
-                            options={{ preserveState: true, preserveScroll: true }}
-                            className="relative w-full lg:max-w-sm"
-                        >
-                            {filters.status !== 'all' && <input type="hidden" name="status" value={filters.status} />}
-                            {filters.type !== 'all' && <input type="hidden" name="type" value={filters.type} />}
-                            {filters.country && <input type="hidden" name="country" value={filters.country} />}
-                            <Input
-                                key={filters.search}
-                                className="w-full pl-9"
-                                name="search"
-                                defaultValue={filters.search}
-                                maxLength={200}
-                                placeholder={t('sources_table.search')}
-                                aria-label={t('sources_table.search')}
-                            />
-                            <button
-                                type="submit"
-                                className="absolute inset-y-0 left-0 flex w-9 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                aria-label={t('search')}
-                            >
-                                <Search className="size-4" aria-hidden="true" />
-                            </button>
-                        </Form>
+                        {field(t('sources_table.search'), 'relative w-full lg:max-w-sm')}
                         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                            <Select value={filters.type} onValueChange={(type) => visit({ type: type as SourceFilters['type'] })}>
+                            <Select value={filters.type} onValueChange={(type) => visit({ type: type === 'all' ? null : type })}>
                                 <SelectTrigger aria-label={t('sources_table.type')} className="w-full sm:w-40">
                                     <SelectValue />
                                 </SelectTrigger>
@@ -237,7 +207,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                                     </SelectContent>
                                 </Select>
                             )}
-                            <Select value={filters.status} onValueChange={(status) => visit({ status: status as SourceFilters['status'] })}>
+                            <Select value={filters.status} onValueChange={(status) => visit({ status: status === 'all' ? null : status })}>
                                 <SelectTrigger aria-label={t('status')} className="w-full sm:w-52">
                                     <SelectValue />
                                 </SelectTrigger>
