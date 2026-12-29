@@ -20,6 +20,7 @@ use App\Services\OffstreetImportService;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
+use Carbon\CarbonImmutable;
 use Database\Factories\DatasetSourceFactory;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\UploadedFile;
@@ -571,9 +572,10 @@ function dortmundDiscoveryDelivery(): string
 it('preserves German municipal points through approval, publication and repeated intake', function (string $dataset, string $selection, string $municipalityCode, string $json) {
     Queue::fake([ProcessDatasetDelivery::class]);
     $admin = discoveryAdmin();
-    Province::factory()->state(['geocode' => 'DE-NW'])->for(Country::factory()->state(['code' => 'DE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
     $handler = discoveryBucket();
     $data = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+    $this->travelTo(CarbonImmutable::parse($data['retrieved_at'])->addSecond());
     $count = $data['source_count'];
     expect($data['dataset'])->toBe($dataset)
         ->and($data['selection'])->toBe($selection);
@@ -586,7 +588,8 @@ it('preserves German municipal points through approval, publication and repeated
     app(DatasetDeliveryService::class)->process(DatasetDelivery::sole()->id);
     $this->assertDatabaseCount('dataset_imports', 0);
     $this->actingAs($admin)->patch(route('app.imports.sources.update', $source), ['decision' => 'approve'])->assertSessionHasNoErrors();
-    expect(Municipality::sole())->code_scheme->toBe('de-ags')->code->toBe($municipalityCode);
+    $municipality = Municipality::sole();
+    expect($municipality)->code_scheme->toBe('de-ags')->code->toBe($municipalityCode);
     Queue::assertPushed(ProcessDatasetDelivery::class, fn ($job) => $job->deliveryId === DatasetDelivery::sole()->id);
     $handler->append(objectResult($json));
     app(DatasetDeliveryService::class)->process(DatasetDelivery::sole()->id);
@@ -621,8 +624,28 @@ it('preserves German municipal points through approval, publication and repeated
     expect($import)->state->toBe('published')->publication_method->toBe('automatic');
 
     $this->assertDatabaseCount('parking_municipal_spaces', $count);
-    expect(ParkingMunicipal::all()->keyBy('external_id')->map->id->all())->toEqual($identities);
+    $this->assertDatabaseCount('parking_spaces', 0);
+    $this->assertDatabaseCount('parking_offstreet_spaces', 0);
+    expect(Municipality::sole()->id)->toBe($municipality->id);
+    $repeated = ParkingMunicipal::all()->keyBy('external_id');
+    expect($repeated->map->id->all())->toEqual($identities);
+
+    if ($dataset === 'de-gelsenkirchen') {
+        expect($repeated->whereNull('number'))->toHaveCount(219);
+        expect($repeated['behindertenparkplatz.126696']->source_record['access_category'])->toBe('unknown');
+    }
+
+    if ($dataset === 'de-bielefeld') {
+        expect($repeated)->toHaveCount(122);
+        expect($repeated->sum('number'))->toBe(199);
+        $restricted = $repeated->filter(fn (ParkingMunicipal $space) => filled($space->source_record['source_attributes']['zeitlbeg']));
+        expect($restricted->keys()->all())->toEqualCanonicalizing([51, 57, 98, 101]);
+        expect($repeated['51']->number)->toBe(2);
+        expect($repeated['51']->source_record['source_attributes']['zeitlbeg'])->toBe('Mo.- Fr. 8-17 h (mit Parkscheibe 2 Std.)');
+    }
 })->with([
     'Köln' => ['de-koeln', 'general-disabled-all', '05315000', fn () => getenv('KOELN_ACCEPTANCE_FILE') ? file_get_contents(getenv('KOELN_ACCEPTANCE_FILE')) : koelnDiscoveryDelivery()],
     'Dortmund' => ['de-dortmund', 'oeffentlich-all', '05913000', fn () => getenv('DORTMUND_ACCEPTANCE_FILE') ? file_get_contents(getenv('DORTMUND_ACCEPTANCE_FILE')) : dortmundDiscoveryDelivery()],
+    'Gelsenkirchen' => ['de-gelsenkirchen', 'behindertenparkplatz-all', '05513000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/gelsenkirchen.json'))],
+    'Bielefeld' => ['de-bielefeld', 'parken-schwerbehinderte-p-all', '05711000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/bielefeld.json'))],
 ]);
