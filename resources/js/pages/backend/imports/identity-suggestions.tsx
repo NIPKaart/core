@@ -15,6 +15,7 @@ export type IdentitySuggestion = {
     previous_id: string;
     distance: number;
     contained: boolean;
+    street_evidence?: 'same' | 'different' | 'missing' | null;
     edge?: number | null;
 };
 
@@ -48,7 +49,7 @@ export default function IdentitySuggestions({
                             <input type="hidden" name="decision" value="confirm_suggestions" />
                             <input type="hidden" name="review_token" value={token} />
                             <div className="divide-y rounded-lg border">
-                                {suggestions.map(({ external_id, street, previous, previous_id, distance, contained, edge }) => (
+                                {suggestions.map(({ external_id, street, previous, previous_id, distance, contained, edge, street_evidence }) => (
                                     <Label key={external_id} className="flex cursor-pointer items-start gap-3 p-3 leading-relaxed hover:bg-muted/50">
                                         <Checkbox
                                             className="mt-1"
@@ -69,7 +70,13 @@ export default function IdentitySuggestions({
                                             <span className="text-xs text-muted-foreground">
                                                 {edge != null
                                                     ? t('identity.near_edge', { cm: Math.max(1, Math.round(edge * 100)) })
-                                                    : t(contained ? 'identity.contained' : 'identity.similar')}{' '}
+                                                    : !contained
+                                                      ? t('identity.similar')
+                                                      : street_evidence === 'missing'
+                                                        ? t('identity.street_missing')
+                                                        : street_evidence === 'different'
+                                                          ? t('identity.street_different')
+                                                          : t('identity.contained')}{' '}
                                                 · {t('identity.link_distance')} {distance.toLocaleString(i18n.language)} m
                                             </span>
                                         </span>

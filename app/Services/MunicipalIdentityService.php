@@ -28,6 +28,12 @@ class MunicipalIdentityService
         $legacyIds = $previousResolution === null ? $spaces->groupBy('external_id') : collect();
         $decisions = $import->identity_decisions ?? [];
         $candidates = $this->candidates($import);
+        $source = $import->datasetSource;
+        $hague = $source->code === 'nl-den-haag' && $source->selection === 'algemeen-wfs-all';
+        if ($hague) {
+            $oldGuids = $this->guidCounts($spaces->pluck('source_record'));
+            $newGuids = $this->guidCounts(collect($import->records)->pluck('source'));
+        }
         $rows = [];
         $candidateCounts = [];
         foreach ($candidates as $options) {
@@ -69,10 +75,14 @@ class MunicipalIdentityService
             } elseif (count($equivalent) === 1 && ($knownId === null || $equivalent[0]['id'] === $knownId)) {
                 $id = $equivalent[0]['id'];
                 $method = 'geometry';
+            } elseif ($hague && $known !== null && count($options) === 1 && $candidateCounts[$knownId] === 1
+                && $known['distance_metres'] <= 1 && $this->stableHaguePoint($spaces->get($knownId)->source_record, $record['source'], $oldGuids, $newGuids)) {
+                $id = $knownId;
+                $method = 'stable_point';
             } elseif ($match !== null && $match['rounding_only'] && $match['id'] === $knownId) {
                 $id = $knownId;
                 $method = 'source_precision';
-            } elseif ($match !== null && $match['point_in_polygon'] && $match['same_name'] && trim($record['source']['street'] ?? '') !== '') {
+            } elseif ($match !== null && $match['point_in_polygon'] && $match['street_evidence'] === 'same') {
                 $id = $match['id'];
                 $method = 'point_in_polygon';
             } elseif ($knownId !== null || $options !== []) {
@@ -185,6 +195,7 @@ class MunicipalIdentityService
             ORDER BY incoming.external_id, distance_metres, existing.id
             SQL, [json_encode($records, JSON_THROW_ON_ERROR), $import->dataset_source_id]);
         $result = [];
+        $eindhoven = $import->datasetSource->code === 'nl-eindhoven' && $import->datasetSource->selection === 'gehandicapten-all';
         foreach ($rows as $row) {
             $source = json_decode($row->source, true, flags: JSON_THROW_ON_ERROR);
             $old = json_decode($row->source_record, true, flags: JSON_THROW_ON_ERROR);
@@ -210,6 +221,7 @@ class MunicipalIdentityService
                 'point_relation' => $row->point_relation,
                 'edge_distance' => $row->edge_distance === null ? null : (float) $row->edge_distance,
                 'previous_external_id' => $old['external_id'],
+                ...($row->point_in_polygon ? ['street_evidence' => $this->streetEvidence($old['street'] ?? null, $source['street'] ?? null, $eindhoven)] : []),
                 'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
                     && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),
                 'literal_geometry' => $literalGeometry,
@@ -224,6 +236,54 @@ class MunicipalIdentityService
         }
 
         return $result;
+    }
+
+    /** @return array<string,int> */
+    private function guidCounts(Collection $records): array
+    {
+        return $records->pluck('source_attributes.GUID')->filter(fn ($guid): bool => is_string($guid))->map(fn (string $guid): string => strtolower(trim($guid, '{} ')))->countBy()->all();
+    }
+
+    /**
+     * @param  array<string,mixed>  $old
+     * @param  array<string,mixed>  $new
+     * @param  array<string,int>  $oldGuids
+     * @param  array<string,int>  $newGuids
+     */
+    private function stableHaguePoint(array $old, array $new, array $oldGuids, array $newGuids): bool
+    {
+        $attributes = $new['source_attributes'];
+        $guid = $attributes['GUID'] ?? null;
+        if (! is_string($guid) || ! preg_match('/^\{[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\}$/iD', $guid)
+            || ! is_int($attributes['ID'] ?? null) || $attributes['ID'] <= 0 || (string) $attributes['ID'] !== $new['external_id']
+            || ($attributes['PARKEERVAK_ID'] ?? null) !== $new['external_id']
+            || $new['geometry']['type'] !== 'Point' || $old['geometry']['type'] !== 'Point'
+            || $new['access_category'] !== 'general' || $new['orientation'] === null
+            || ($new['number'] ?? 0) < 1 || $new['number'] !== ($attributes['CAPACITEIT'] ?? null)) {
+            return false;
+        }
+        $key = strtolower(trim($guid, '{}'));
+        if ($key === '00000000-0000-0000-0000-000000000000' || ($oldGuids[$key] ?? 0) !== 1 || ($newGuids[$key] ?? 0) !== 1) {
+            return false;
+        }
+        unset($old['geometry'], $new['geometry'], $old['source_attributes']['BEGINDATUM'], $new['source_attributes']['BEGINDATUM']);
+
+        return MunicipalSnapshot::fingerprint($old) === MunicipalSnapshot::fingerprint($new);
+    }
+
+    private function streetEvidence(?string $old, ?string $new, bool $eindhoven): string
+    {
+        $old = $this->street($old);
+        $new = $this->street($new);
+        if (blank($old) || blank($new) || ($eindhoven && in_array('niet ingevuld', [$old, $new], true))) {
+            return 'missing';
+        }
+        if ($eindhoven) {
+            // Only ignore a full stop after a standalone initial. Never expand abbreviations or match by similarity.
+            [$old, $new] = preg_replace('/(?<!\S)(\p{L})\.(?= )/u', '$1', [$old, $new]);
+        }
+
+        return $old === $new ? 'same' : 'different';
     }
 
     private function street(?string $street): ?string
