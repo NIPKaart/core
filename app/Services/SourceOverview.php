@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Country;
 use App\Models\DatasetSource;
-use App\Models\Province;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -29,7 +29,10 @@ class SourceOverview
     public function rows(): Collection
     {
         // Pending sources have no municipality yet, so the province name comes from the subdivision code.
-        $provinces = Province::query()->pluck('name', 'geocode');
+        $regions = Country::query()
+            ->leftJoin('provinces', 'provinces.country_id', '=', 'countries.id')
+            ->toBase()->get(['countries.code', 'provinces.geocode', 'provinces.name'])
+            ->groupBy('code');
 
         return DatasetSource::query()
             ->with([
@@ -44,14 +47,14 @@ class SourceOverview
             ])
             ->withMax('offstreetSpaces as latest_observation_at', 'observed_at')
             ->orderBy('name')->get()
-            ->map(fn (DatasetSource $source): array => $this->row($source, $provinces));
+            ->map(fn (DatasetSource $source): array => $this->row($source, $regions));
     }
 
     /**
      * @param  Collection<string, string>  $provinces
      * @return array<string, mixed>
      */
-    private function row(DatasetSource $source, Collection $provinces): array
+    private function row(DatasetSource $source, Collection $regions): array
     {
         $latest = $source->latestImport;
         $deliveryStatus = $this->provenance->deliveryStatus($source);
@@ -69,16 +72,19 @@ class SourceOverview
             default => 'published',
         };
         $area = $source->description['area'] ?? [];
+        $country = $regions->get($area['country'] ?? '');
+        $province = $country?->firstWhere('geocode', $area['subdivision'] ?? '');
+        $knownArea = $source->target_type === 'proposals' ? $country !== null : $province !== null;
 
         return [
             ...Arr::except($source->toArray(), ['visible_municipal_count', 'visible_offstreet_count', 'pending_deliveries_count']),
             'status' => $status,
-            'registration_error' => $source->registration_error === null ? null : __('Country :country or subdivision :subdivision is not known in NIPKaart.', [
+            'registration_error' => $source->registration_error === null || $knownArea ? null : __('Country :country or subdivision :subdivision is not known in NIPKaart.', [
                 'country' => $area['country'] ?? '', 'subdivision' => $area['subdivision'] ?? '',
             ]),
             'country' => $area['country'] ?? null,
             'subdivision' => $area['subdivision'] ?? null,
-            'subdivision_name' => $provinces->get($area['subdivision'] ?? ''),
+            'subdivision_name' => $province?->name,
             'municipality_name' => $source->municipality?->name ?? ($area['municipality']['name'] ?? null),
             'municipality_code' => $area['municipality']['code'] ?? null,
             'visible_locations_count' => $source->target_type === 'offstreet' ? $source->visible_offstreet_count : $source->visible_municipal_count,

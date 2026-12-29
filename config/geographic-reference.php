@@ -23,7 +23,12 @@ return [
         'BD' => ['name' => 'Bangladesh'],
         'BB' => ['name' => 'Barbados'],
         'BY' => ['name' => 'Belarus'],
-        'BE' => ['name' => 'Belgium'],
+        'BE' => [
+            'name' => 'Belgium',
+            'subdivisions' => [
+                'BE-WNA' => 'Namur',
+            ],
+        ],
         'BZ' => ['name' => 'Belize'],
         'BJ' => ['name' => 'Benin'],
         'BM' => ['name' => 'Bermuda'],
@@ -87,6 +92,7 @@ return [
         'DE' => [
             'name' => 'Germany',
             'subdivisions' => [
+                'DE-HH' => 'Hamburg',
                 'DE-NW' => 'Nordrhein-Westfalen',
             ],
         ],

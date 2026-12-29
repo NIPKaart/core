@@ -17,6 +17,7 @@ use App\Services\DatasetDeliveryService;
 use App\Services\DatasetDeliveryStorage;
 use App\Services\MunicipalImportService;
 use App\Services\OffstreetImportService;
+use App\Services\SourceOverview;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
@@ -258,7 +259,8 @@ it('discovers approves publishes and repeats a Belgian source without inventing 
     $this->freezeTime();
     Queue::fake([ProcessDatasetDelivery::class]);
     $admin = discoveryAdmin();
-    $province = Province::factory()->state(['geocode' => 'BE-WNA'])->for(Country::factory()->state(['code' => 'BE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    $province = Country::where('code', 'BE')->sole()->provinces()->where('geocode', 'BE-WNA')->sole();
     $handler = discoveryBucket();
     $json = namurDiscoveryDelivery();
 
@@ -329,7 +331,8 @@ it('discovers approves publishes and repeats the Hamburg P+R catalog with German
     $this->freezeTime();
     Notification::fake();
     Queue::fake([ProcessDatasetDelivery::class]);
-    $province = Province::factory()->state(['geocode' => 'DE-HH'])->for(Country::factory()->state(['code' => 'DE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    $province = Country::where('code', 'DE')->sole()->provinces()->where('geocode', 'DE-HH')->sole();
     $admin = discoveryAdmin();
     $handler = discoveryBucket();
     $data = json_decode(discoveryDelivery(), true);
@@ -419,6 +422,8 @@ it('discovers approves publishes and repeats a Swedish source without inventing 
     $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
     $province = $country->provinces()->where('geocode', 'SE-AB')->sole();
     $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    expect(app(SourceOverview::class)->rows()->sole()['registration_error'])->toBeNull();
+    expect($source->fresh())->approval_state->toBe('pending')->registration_error->not->toBeNull();
     expect($country->provinces()->sole())->id->toBe($province->id)->name->toBe('Stockholms län');
 
     $this->actingAs($admin)->patch(route('app.imports.sources.update', $source), ['decision' => 'approve'])->assertSessionHasNoErrors()->assertRedirect();
