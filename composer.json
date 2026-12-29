@@ -8,6 +8,15 @@
         "framework"
     ],
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Klaas Schoute"
+        }
+    ],
+    "support": {
+        "email": "hello@nipkaart.nl",
+        "issues": "https://github.com/NIPKaart/core/issues"
+    },
     "require": {
         "php": "^8.4",
         "ext-pdo_pgsql": "*",
