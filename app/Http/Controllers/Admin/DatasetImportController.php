@@ -164,6 +164,11 @@ class DatasetImportController extends Controller
         // Use the entire delivery, including assignments outside the current filter and page.
         $assigned = [];
         foreach ($review['identities'] ?? [] as $identity) {
+            if ($identity['method'] === 'regulation_group') {
+                foreach ($identity['decision']['facility_ids'] as $member) {
+                    $assigned[$member] = implode(', ', $identity['decision']['incoming_ids']);
+                }
+            }
             if ($identity['facility_id'] !== null && $identity['method'] !== 'review') {
                 $assigned[$identity['facility_id']] = $identity['external_id'];
             }
@@ -198,10 +203,10 @@ class DatasetImportController extends Controller
     {
         Gate::authorize('update', $datasetImport);
         $data = $request->validate([
-            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions,resolve_group'], 'reason' => ['nullable', 'string', 'max:2000'],
+            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions,resolve_group,preserve_group'], 'reason' => ['nullable', 'string', 'max:2000'],
             'review_token' => ['required', 'string', 'size:64'],
-            'group_key' => ['required_if:decision,resolve_group', 'string', 'size:64'],
-            'group_targets' => ['required_if:decision,resolve_group', 'array', 'list', 'min:2', 'max:100'],
+            'group_key' => ['required_if:decision,resolve_group,preserve_group', 'string', 'size:64'],
+            'group_targets' => ['prohibited_if:decision,preserve_group', 'required_if:decision,resolve_group', 'array', 'list', 'min:2', 'max:100'],
             'group_targets.*' => ['required', 'uuid', 'distinct'],
             'suggestion_ids' => ['required_if:decision,confirm_suggestions', 'array', 'list', 'min:1', 'max:100'],
             'suggestion_ids.*' => ['required', 'string', 'distinct:strict', 'max:255'],
@@ -209,13 +214,13 @@ class DatasetImportController extends Controller
             'facility_id' => ['nullable', 'string', 'max:255'],
             'geometry_reviewed' => ['sometimes', 'boolean'],
         ]);
-        if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions', 'resolve_group'], true)) {
+        if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions', 'resolve_group', 'preserve_group'], true)) {
             if (trim($data['reason'] ?? '') === '') {
                 throw ValidationException::withMessages(['reason' => 'Een locatiekoppeling vereist een reden.']);
             }
-            if ($data['decision'] === 'resolve_group') {
+            if (in_array($data['decision'], ['resolve_group', 'preserve_group'], true)) {
                 abort_unless($datasetImport->datasetSource->target_type === 'municipal', 422);
-                $municipal->resolveGroup($datasetImport, $request->user(), $data['group_key'], $data['group_targets'], $data['reason'], $data['review_token']);
+                $municipal->resolveGroup($datasetImport, $request->user(), $data['group_key'], $data['decision'] === 'preserve_group' ? null : $data['group_targets'], $data['reason'], $data['review_token']);
 
                 return back();
             }

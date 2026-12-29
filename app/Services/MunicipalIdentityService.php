@@ -114,6 +114,13 @@ class MunicipalIdentityService
                     $method = 'source_context';
                 }
             }
+            // A previously grouped FID is evidence for a set only, even after a split or a move.
+            if (($aliases->get($externalId)['method'] ?? null) === 'regulation_group') {
+                $id = null;
+                $method = 'review';
+                $match = null;
+                $literal = false;
+            }
             $decision = $decisions[hash('sha256', $externalId)] ?? null;
             if ($decision !== null) {
                 $id = $decision['facility_id'];

@@ -740,3 +740,33 @@ test('group review starts empty and requires separate retained locations', () =>
     assert.equal(disabled(), false);
     assert.equal(find(render(), (node) => node.props?.name === 'reason').props.required, true);
 });
+
+test('preserving a pair submits a reason and group key without individual targets', () => {
+    const app = mount('identity-groups.tsx');
+    const props = {
+        deliveryId: 1,
+        token: 'current',
+        groups: [
+            {
+                key: 'pair',
+                continuity: { previous_source: { source_attributes: { properties: {} } }, previous_ids: ['a', 'b'], incoming_ids: ['x', 'y'] },
+                incoming: [{ external_id: 'x' }, { external_id: 'y' }],
+                retained: [{ id: 'one' }, { id: 'two' }],
+            },
+        ],
+    };
+    const tree = () => app.render(app.exports.default, props);
+    const render = () => find(tree(), (node) => node.type === 'Form').props.children({ errors: {}, processing: false });
+    const mode = () => find(render(), (node) => node.props?.name === 'decision').props.value;
+    assert.equal(mode(), 'resolve_group');
+    find(tree(), (node) => node.props?.['aria-pressed'] === false).props.onClick();
+    assert.equal(mode(), 'preserve_group');
+    assert.equal(
+        find(render(), (node) => node.props?.name === 'group_targets[]'),
+        null,
+    );
+    assert.equal(find(render(), (node) => node.props?.name === 'reason').props.required, true);
+    assert.equal(find(render(), (node) => node.props?.name === 'group_key').props.value, 'pair');
+    find(tree(), (node) => node.props?.['aria-pressed'] === true).props.onClick();
+    assert.equal(mode(), 'resolve_group');
+});

@@ -31,7 +31,8 @@ class DatasetPublicationPolicy
         if (! $previous || ! $source->last_published_retrieved_at) {
             $reasons[] = 'first_publication';
         }
-        if ($review['blockers'] !== [] || $import->isSuperseded()) {
+        $hasGroupDecision = collect($review['identities'] ?? [])->contains('method', 'regulation_group');
+        if ($review['blockers'] !== [] || $import->isSuperseded() || $hasGroupDecision) {
             $reasons[] = 'review_blocked';
         }
         if ($review['derivations'] > 0) {
@@ -44,6 +45,13 @@ class DatasetPublicationPolicy
         $previousCount = (int) ($previous?->record_count ?? 0);
         $previousSeen = $previous?->identity_resolution !== null
             ? array_fill_keys(array_filter(array_column($previous->identity_resolution, 'facility_id')), true) : null;
+        foreach ($previous?->identity_resolution ?? [] as $claim) {
+            if (($claim['method'] ?? null) === 'regulation_group') {
+                foreach ($claim['decision']['facility_ids'] as $member) {
+                    $previousSeen[$member] = true;
+                }
+            }
+        }
         $newlyMissing = $previousSeen === null ? $review['counts']['missing']
             : count(array_filter($review['rows'], fn (array $row): bool => $row['status'] === 'missing' && isset($previousSeen[$row['current']['id']])));
         if ($currentCount === 0 && $previousCount > 0) {
@@ -148,9 +156,11 @@ class DatasetPublicationPolicy
             ->where('retrieved_at', '<', $import->retrieved_at)->latest('retrieved_at')
             ->select('retrieved_at')->selectRaw('identity_resolution IS NOT NULL AS has_resolution')
             ->selectRaw(<<<'SQL'
-                (SELECT COALESCE(jsonb_agg(claim->>'facility_id'), '[]'::jsonb)
+                (SELECT COALESCE(jsonb_agg(member), '[]'::jsonb)
                  FROM jsonb_array_elements(COALESCE(identity_resolution, '[]'::jsonb)) AS claim
-                 WHERE claim->>'facility_id' IN (SELECT jsonb_array_elements_text(?::jsonb))) AS seen_missing_ids
+                 CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN claim->>'method' = 'regulation_group'
+                     THEN claim->'decision'->'facility_ids' ELSE jsonb_build_array(claim->>'facility_id') END) AS members(member)
+                 WHERE member IN (SELECT jsonb_array_elements_text(?::jsonb))) AS seen_missing_ids
                 SQL, [json_encode(array_keys($missing), JSON_THROW_ON_ERROR)])
             ->cursor();
         foreach ($history as $published) {
