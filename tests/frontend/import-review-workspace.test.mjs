@@ -83,7 +83,7 @@ const row = (id) => ({
 });
 
 function reviewPage() {
-    const app = mount('show.tsx');
+    const app = mount('show.tsx', { './import-search': mount('import-search.tsx').exports });
     const props = {
         import: { id: 1, state: 'pending' },
         dataset: { id: 1, name: 'Amsterdam', target_type: 'municipal' },

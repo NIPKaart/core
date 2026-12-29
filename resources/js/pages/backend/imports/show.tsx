@@ -10,7 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -20,12 +19,13 @@ import { translateSourceValue } from '@/utils/translation';
 import { Form, Head, Link, router } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { geoJSON, latLngBounds } from 'leaflet';
-import { ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, ExternalLink, Search, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, ExternalLink, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GeoJSON, MapContainer, ScaleControl, Tooltip, useMap } from 'react-leaflet';
 import AutomaticPublicationNotice from './automatic-publication-notice';
 import IdentitySuggestions, { type IdentitySuggestion } from './identity-suggestions';
+import { useImportSearch } from './import-search';
 import type { Dataset, Import } from './index';
 import ReviewTiles from './review-map-tiles';
 import { DeliveryOverview, IdentityReview, MapToolbar, PublishedNotice, ReviewMap, ReviewWorkspace, type MapPoint } from './review-workspace';
@@ -59,6 +59,7 @@ type Props = {
 
 export default function Show({ import: delivery, dataset, review, page, pages, total, filters, times }: Props) {
     const { t, i18n } = useTranslation('backend/imports');
+    const search = useImportSearch(show.url(delivery.id), 'q', '', { filter: filters.filter });
     const [view, setView] = useState<'overview' | 'workspace' | 'table'>('overview');
     const [checked, setChecked] = useState<{ token: string; ids: string[] }>({ token: review.token, ids: [] });
     const reviewedIds = checked.token === review.token ? checked.ids : [];
@@ -248,6 +249,7 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                         t('all_records'),
                                         recordCount,
                                         () => {
+                                            search.clear();
                                             setView('table');
                                             router.get(show.url(delivery.id), { filter: 'all' }, { preserveState: true, preserveScroll: true });
                                         },
@@ -515,33 +517,8 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                     </div>
                                 </div>
                                 <div className="mb-4 flex flex-wrap items-center gap-2">
-                                    <Form
-                                        action={show.url(delivery.id)}
-                                        method="get"
-                                        options={{ preserveState: true, preserveScroll: true }}
-                                        className="relative min-w-0 basis-full sm:max-w-md sm:flex-1 sm:basis-auto"
-                                    >
-                                        <input type="hidden" name="filter" value={filters.filter} />
-                                        <Input
-                                            key={filters.q}
-                                            className="pl-9"
-                                            name="q"
-                                            defaultValue={filters.q}
-                                            placeholder={t('search_records')}
-                                            aria-label={t('search_records')}
-                                            maxLength={200}
-                                        />
-                                        <Search
-                                            className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                    </Form>
-                                    <Select
-                                        value={filters.filter}
-                                        onValueChange={(filter) =>
-                                            router.get(show.url(delivery.id), { q: filters.q, filter }, { preserveState: true, preserveScroll: true })
-                                        }
-                                    >
+                                    {search.field(t('search_records'), 'relative min-w-0 basis-full sm:max-w-md sm:flex-1 sm:basis-auto')}
+                                    <Select value={filters.filter} onValueChange={(filter) => search.visit({ filter })}>
                                         <SelectTrigger aria-label={t('filter_records')} className="w-full min-w-0 flex-1 sm:w-52 sm:flex-none">
                                             <SelectValue />
                                         </SelectTrigger>
