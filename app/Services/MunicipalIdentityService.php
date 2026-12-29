@@ -46,13 +46,13 @@ class MunicipalIdentityService
         $incoming = [];
         if (StockholmRegulation::appliesTo($import->datasetSource)) {
             foreach ($spaces as $space) {
-                $key = StockholmRegulation::key($space->source_record ?? []);
+                $key = StockholmRegulation::key($space->source_record ?? [], trimStreet: true);
                 if ($key !== null) {
                     $regulations[$key][] = $space->id;
                 }
             }
             foreach ($import->records as $record) {
-                $key = StockholmRegulation::key($record['source']);
+                $key = StockholmRegulation::key($record['source'], trimStreet: true);
                 if ($key !== null) {
                     $incoming[$key][] = $record['source']['external_id'];
                 }
@@ -106,10 +106,10 @@ class MunicipalIdentityService
                 $method = 'review';
             }
             $literal = $method === 'source_id' || ($id !== null && $exact !== []);
-            if ($regulations !== [] && $method === 'review' && $knownId === null && count($exact) > 1 && $context === []) {
-                $key = StockholmRegulation::key($record['source']);
+            if ($regulations !== [] && $method === 'review' && $knownId === null && $context === []) {
+                $key = StockholmRegulation::key($record['source'], trimStreet: true);
                 $targets = $regulations[$key] ?? [];
-                if (count($targets) === 1 && count($incoming[$key] ?? []) === 1 && in_array($targets[0], array_column($exact, 'id'), true)) {
+                if (count($targets) === 1 && count($incoming[$key] ?? []) === 1 && in_array($targets[0], array_column($equivalent, 'id'), true)) {
                     $id = $targets[0];
                     $method = 'source_context';
                 }

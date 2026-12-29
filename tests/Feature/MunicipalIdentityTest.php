@@ -576,6 +576,29 @@ function stockholmTransition(array $old, array $new): array
     return [$service, $service->intake($delivery($new), $user), $user];
 }
 
+it('matches only unique Stockholm street variants after trimming outer spaces', function (string $variant) {
+    $claim = function (int $id, string $street): array {
+        $row = stockholmRule($id, 'A', '1');
+        $row['street'] = $row['source_attributes']['properties']['STREET_NAME'] = $street;
+
+        return $row;
+    };
+    $old = [$claim(1, ' Carl Bondes väg'), $claim(2, 'Carl Bondes Väg')];
+    $new = [$claim(11, $variant === 'internal' ? 'Carl  Bondes väg' : 'Carl Bondes väg '), $claim(12, 'Carl Bondes Väg')];
+    if ($variant === 'duplicate') {
+        $old[] = $claim(3, 'Carl Bondes väg');
+    }
+    if ($variant === 'changed') {
+        $new[0]['source_attributes']['properties']['EXTENT_NO']++;
+    }
+    [$service, $import] = stockholmTransition($old, $new);
+    $review = $service->review($import);
+    $ids = ParkingMunicipal::orderBy('external_id')->pluck('id');
+    expect($review['identities'][0]['facility_id'])->toBe($variant === 'unique' ? $ids[0] : null)
+        ->and($review['identities'][1]['facility_id'])->toBe($ids[1])
+        ->and($import->records[0]['source']['street'])->toBe($new[0]['street']);
+})->with(['unique', 'internal', 'duplicate', 'changed']);
+
 it('retains the right Stockholm regulation when tariff and address placeholder change', function () {
     [$service, $import] = stockholmTransition(
         [stockholmRule(1, 'A', '1', '<Adress saknas>'), stockholmRule(2, 'B', '2', '<Adress saknas>')],

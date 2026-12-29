@@ -14,7 +14,7 @@ final class StockholmRegulation
     }
 
     /** @param array<string, mixed> $record */
-    public static function key(array $record): ?string
+    public static function key(array $record, bool $trimStreet = false): ?string
     {
         $feature = $record['source_attributes'] ?? [];
         $properties = $feature['properties'] ?? [];
@@ -26,6 +26,10 @@ final class StockholmRegulation
             || blank($properties['CITATION'] ?? null) || blank($properties['RDT_URL'] ?? null)
             || blank($properties['VALID_FROM'] ?? null) || ! is_int($properties['EXTENT_NO'] ?? null)) {
             return null;
+        }
+
+        if ($trimStreet) {
+            $record['street'] = $properties['STREET_NAME'] = trim($record['street'], ' ');
         }
 
         // FIDs rotate. The tariff is a mutable claim, and the old missing-address marker disappeared.
