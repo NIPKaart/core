@@ -59,7 +59,7 @@ type Props = {
 
 export default function Show({ import: delivery, dataset, review, page, pages, total, filters, times }: Props) {
     const { t, i18n } = useTranslation('backend/imports');
-    const search = useImportSearch(show.url(delivery.id), 'q', filters.q, { filter: filters.filter });
+    const search = useImportSearch(show.url(delivery.id), 'q', '', { filter: filters.filter });
     const [view, setView] = useState<'overview' | 'workspace' | 'table'>('overview');
     const [checked, setChecked] = useState<{ token: string; ids: string[] }>({ token: review.token, ids: [] });
     const reviewedIds = checked.token === review.token ? checked.ids : [];
@@ -249,6 +249,7 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                         t('all_records'),
                                         recordCount,
                                         () => {
+                                            search.clear();
                                             setView('table');
                                             router.get(show.url(delivery.id), { filter: 'all' }, { preserveState: true, preserveScroll: true });
                                         },

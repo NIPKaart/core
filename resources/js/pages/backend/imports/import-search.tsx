@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { router } from '@inertiajs/react';
 import { Search } from 'lucide-react';
@@ -10,7 +11,20 @@ export function useImportSearch(url: string, name: 'search' | 'q', initialValue:
     const { t } = useTranslation('backend/imports');
     const input = useRef<HTMLInputElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-    useEffect(() => () => clearTimeout(timer.current), [url]);
+    useEffect(() => {
+        const unsubscribe = router.on('before', (event) => {
+            if (!event.detail.visit.async) clearTimeout(timer.current);
+        });
+        return () => {
+            unsubscribe();
+            clearTimeout(timer.current);
+        };
+    }, [url]);
+
+    function clear() {
+        clearTimeout(timer.current);
+        if (input.current) input.current.value = '';
+    }
 
     function visit(changes: Params = {}, replace = false) {
         clearTimeout(timer.current);
@@ -42,16 +56,18 @@ export function useImportSearch(url: string, name: 'search' | 'q', initialValue:
                         timer.current = setTimeout(() => visit({}, true), 300);
                     }}
                 />
-                <button
+                <Button
+                    variant="ghost"
+                    size="icon"
                     type="submit"
-                    className="absolute inset-y-0 left-0 flex w-9 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    className="absolute inset-y-0 left-0 text-muted-foreground hover:text-foreground"
                     aria-label={t('search')}
                 >
                     <Search className="size-4" aria-hidden="true" />
-                </button>
+                </Button>
             </form>
         );
     }
 
-    return { field, visit };
+    return { field, visit, clear };
 }

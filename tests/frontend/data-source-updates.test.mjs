@@ -17,7 +17,7 @@ const searchSource = ts.transpileModule(
 
 function mount(tab) {
     const visits = [];
-    let form, select, unmount;
+    let form, select, unmount, before;
     let subscription;
     const index = () => '/admin/imports';
     index.url = index;
@@ -36,7 +36,15 @@ function mount(tab) {
             },
         },
         '@inertiajs/react': {
-            router: { get: (url, query, options) => visits.push({ url, query: { ...query }, options }) },
+            router: {
+                get: (url, query, options) => visits.push({ url, query: { ...query }, options }),
+                on: (event, listener) => {
+                    if (event === 'before') before = listener;
+                    return () => {
+                        before = undefined;
+                    };
+                },
+            },
             Head: 'Head',
             Link: 'Link',
             Form: 'Form',
@@ -68,7 +76,15 @@ function mount(tab) {
         input.ref.current = { value };
         input.onChange();
     }
-    return { subscription: JSON.parse(JSON.stringify(subscription)), type, visits, form, select, unmount };
+    return {
+        subscription: JSON.parse(JSON.stringify(subscription)),
+        type,
+        visits,
+        form,
+        select,
+        unmount,
+        navigate: (async) => before?.({ detail: { visit: { async } } }),
+    };
 }
 
 test('the sources tab refreshes the source list, choices and summary without delivery history', () => {
@@ -115,4 +131,17 @@ test('submit and filter changes use the current text immediately and cancel dela
     unmount();
     t.mock.timers.tick(300);
     assert.equal(visits.length, 2);
+});
+
+test('navigation cancels a pending search but background refreshes do not', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { type, visits, navigate } = mount('deliveries');
+    type('Arnhem');
+    navigate(false);
+    t.mock.timers.tick(300);
+    assert.equal(visits.length, 0);
+    type('Amsterdam');
+    navigate(true);
+    t.mock.timers.tick(300);
+    assert.equal(visits[0].query.q, 'Amsterdam');
 });
