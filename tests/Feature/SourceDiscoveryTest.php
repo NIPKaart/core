@@ -17,6 +17,7 @@ use App\Services\DatasetDeliveryService;
 use App\Services\DatasetDeliveryStorage;
 use App\Services\MunicipalImportService;
 use App\Services\OffstreetImportService;
+use App\Services\SourceOverview;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
@@ -421,6 +422,8 @@ it('discovers approves publishes and repeats a Swedish source without inventing 
     $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
     $province = $country->provinces()->where('geocode', 'SE-AB')->sole();
     $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    expect(app(SourceOverview::class)->rows()->sole()['registration_error'])->toBeNull();
+    expect($source->fresh())->approval_state->toBe('pending')->registration_error->not->toBeNull();
     expect($country->provinces()->sole())->id->toBe($province->id)->name->toBe('Stockholms län');
 
     $this->actingAs($admin)->patch(route('app.imports.sources.update', $source), ['decision' => 'approve'])->assertSessionHasNoErrors()->assertRedirect();
