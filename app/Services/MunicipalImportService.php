@@ -20,7 +20,7 @@ class MunicipalImportService implements DatasetImporter
 {
     use StagesDatasetImports;
 
-    public function __construct(private MunicipalSnapshot $snapshot, private MunicipalIdentityService $identity, private DatasetPublicationPolicy $publicationPolicy) {}
+    public function __construct(private MunicipalSnapshot $snapshot, private MunicipalIdentityService $identity, private DatasetPublicationPolicy $publicationPolicy, private StockholmContinuity $continuity) {}
 
     /** @return array<string, mixed> */
     protected function decodeSnapshot(string $json): array
@@ -48,14 +48,23 @@ class MunicipalImportService implements DatasetImporter
         $existing = $query->get()->keyBy('id');
         $identities = $this->identity->resolve($import, $existing);
         $groups = $import->state === 'pending' && StockholmRegulation::appliesTo($source)
-            ? StockholmRegulation::groups($import->records, $identities, $existing) : [];
+            ? $this->continuity->review($import, $identities, $existing) : [];
+        $groupMembers = [];
         $rows = [];
         $counts = ['new' => 0, 'changed' => 0, 'unchanged' => 0, 'missing' => 0, 'conflict' => 0];
         foreach ($import->records as $index => $record) {
             $id = $record['source']['external_id'];
             $identity = $identities[$index];
-            $space = $existing->get($identity['facility_id']);
-            $before = $space?->source_record;
+            $members = $identity['method'] === 'regulation_group' ? $identity['decision']['facility_ids'] : [];
+            // Both retained claims have identical values. Compare once per incoming row without presenting a UUID binding.
+            $space = $existing->get($members[0] ?? $identity['facility_id']);
+            foreach ($members as $member) {
+                $groupMembers[$member] = true;
+            }
+            $before = $members ? [
+                ...$identity['decision']['previous_source'],
+                'external_id' => implode(', ', $identity['decision']['previous_ids']),
+            ] : $space?->source_record;
             $previousValues = $space?->last_imported_values;
             $previousDerivation = $space?->geometry_derivation;
             $fields = [];
@@ -92,10 +101,13 @@ class MunicipalImportService implements DatasetImporter
                     || MunicipalSnapshot::fingerprint($record['geometry_derivation']) !== MunicipalSnapshot::fingerprint($previousDerivation)),
                 'previous_geometry_derivation' => $previousDerivation,
                 'point' => ['latitude' => $record['values']['latitude'], 'longitude' => $record['values']['longitude']],
-                'current' => $space?->only(['id', 'number', 'street', 'orientation', 'latitude', 'longitude', 'visibility']),
+                'current' => $members ? null : $space?->only(['id', 'number', 'street', 'orientation', 'latitude', 'longitude', 'visibility']),
             ];
-            $existing->forget($identity['facility_id']);
+            if (! $members) {
+                $existing->forget($identity['facility_id']);
+            }
         }
+        $existing->forget(array_keys($groupMembers));
         foreach ($existing as $space) {
             $counts['missing']++;
             $rows[] = ['external_id' => $space->source_record['external_id'] ?? $space->external_id, 'status' => 'missing', 'fields' => [], 'conflicts' => [], 'before' => $space->source_record, 'after' => null, 'point' => ['latitude' => $space->latitude, 'longitude' => $space->longitude], 'current' => $space->only(['id', 'visibility'])];
@@ -131,17 +143,17 @@ class MunicipalImportService implements DatasetImporter
         $this->recordIdentities($import, $actor, $externalIds, null, $reason, $token, true);
     }
 
-    /** @param list<string> $targets */
-    public function resolveGroup(DatasetImport $import, User $actor, string $key, array $targets, string $reason, string $token): void
+    /** @param list<string>|null $targets Null explicitly preserves a pair as a set. */
+    public function resolveGroup(DatasetImport $import, User $actor, string $key, ?array $targets, string $reason, string $token): void
     {
         $this->recordIdentities($import, $actor, [], null, $reason, $token, false, $key, $targets);
     }
 
     /**
      * @param  list<string>  $externalIds
-     * @param  list<string>  $targets
+     * @param  list<string>|null  $targets
      */
-    private function recordIdentities(DatasetImport $import, User $actor, array $externalIds, ?string $facilityId, string $reason, string $token, bool $suggested, ?string $groupKey = null, array $targets = []): void
+    private function recordIdentities(DatasetImport $import, User $actor, array $externalIds, ?string $facilityId, string $reason, string $token, bool $suggested, ?string $groupKey = null, ?array $targets = []): void
     {
         Gate::forUser($actor)->authorize('update', $import);
         DB::transaction(function () use ($import, $actor, $externalIds, $facilityId, $reason, $token, $suggested, $groupKey, $targets) {
@@ -154,6 +166,18 @@ class MunicipalImportService implements DatasetImporter
             }
             if ($groupKey !== null) {
                 $group = collect($review['identity_groups'])->firstWhere('key', '===', $groupKey);
+                if ($targets === null) {
+                    if (empty($group['continuity']) || trim($reason) === '') {
+                        throw ValidationException::withMessages(['identity' => 'Controleer de groep opnieuw.']);
+                    }
+                    $decisions = $import->identity_decisions ?? [];
+                    $key = 'pair:'.$groupKey;
+                    $decisions[$key] = [...$group['continuity'], 'reason' => $reason, 'actor_id' => $actor->id,
+                        'decided_at' => now()->toISOString(), 'previous' => $decisions[$key] ?? null];
+                    $import->forceFill(['identity_decisions' => $decisions])->save();
+
+                    return;
+                }
                 $allowed = array_column($group['retained'] ?? [], 'id');
                 $submitted = $targets;
                 sort($allowed, SORT_STRING);
@@ -187,13 +211,30 @@ class MunicipalImportService implements DatasetImporter
     protected function publish(DatasetImport $import, DatasetSource $source): void
     {
         $municipality = $source->municipality;
-        $existing = ParkingMunicipal::where('dataset_source_id', $source->id)->get()->keyBy('id');
+        $existing = ParkingMunicipal::where('dataset_source_id', $source->id)->orderBy('id')->get()->keyBy('id');
         $identities = $this->identity->resolve($import, $existing);
+        if (StockholmRegulation::appliesTo($source)) {
+            $this->continuity->review($import, $identities, $existing);
+            if (collect($identities)->contains('method', 'review')) {
+                throw ValidationException::withMessages(['identity' => 'Controleer de koppelingen opnieuw.']);
+            }
+        }
         $seen = [];
         $updates = [];
         $before = [];
         foreach ($import->records as $index => $record) {
             $externalId = $record['source']['external_id'];
+            if ($identities[$index]['method'] === 'regulation_group') {
+                // Keep the last individual source records intact. This delivery owns both unassigned source records.
+                foreach ($identities[$index]['decision']['facility_ids'] as $member) {
+                    if (! isset($before[$member])) {
+                        $before[$member] = Arr::except($existing->get($member)->getAttributes(), ['location']);
+                        $seen[] = $member;
+                    }
+                }
+
+                continue;
+            }
             $space = $existing->get($identities[$index]['facility_id']);
             $id = $space?->id ?? (string) Str::uuid();
             $identities[$index]['facility_id'] = $id;

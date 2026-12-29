@@ -5,6 +5,7 @@ use App\Models\DatasetSource;
 use App\Models\Favorite;
 use App\Models\ParkingMunicipal;
 use App\Models\User;
+use App\Services\DatasetPublicationPolicy;
 use App\Services\MunicipalIdentityService;
 use App\Services\MunicipalImportService;
 use Database\Factories\DatasetSourceFactory;
@@ -655,4 +656,96 @@ it('excludes unequal Stockholm groups from bulk review', function () {
         [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', '2'), stockholmRule(13, 'A', '2')],
     );
     expect($service->review($import)['identity_groups'])->toBeEmpty();
+});
+
+it('retains a Stockholm pair as a set without inventing individual aliases across deliveries', function () {
+    [$service, $import, $user] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', '1')],
+        [stockholmRule(12, 'A', '2'), stockholmRule(11, 'A', '2')],
+    );
+    $spaces = ParkingMunicipal::orderBy('id')->get();
+    $previous = $spaces->first()->publishedImport;
+    $original = $previous->identity_resolution;
+    $review = $service->review($import);
+    $group = $review['identity_groups'][0];
+    expect($group['continuity']['facility_ids'])->toBe($spaces->modelKeys());
+    $url = route('app.imports.update', $import);
+    $data = ['decision' => 'preserve_group', 'review_token' => $review['token'], 'group_key' => $group['key'], 'reason' => 'Same regulation and both locations retained'];
+    $this->actingAs($user)->patch($url, [...$data, 'reason' => ' '])->assertSessionHasErrors('reason');
+    $this->patch($url, $data)->assertSessionHasNoErrors();
+    $this->patch($url, $data)->assertSessionHasErrors('identity');
+    $review = $service->review($import->refresh());
+    expect($import->state)->toBe('pending')->and($review['counts']['conflict'])->toBe(0)
+        ->and($review['counts']['missing'])->toBe(0)->and($review['counts']['new'])->toBe(0)
+        ->and($review['identity_groups'])->toBeEmpty()
+        ->and(app(DatasetPublicationPolicy::class)->assess($import, $import->datasetSource, $review)['reasons'])->toContain('review_blocked');
+    $service->decide($import, $user, 'publish', null, $review['token']);
+    $import->refresh();
+    expect($previous->refresh()->identity_resolution)->toBe($original)
+        ->and(ParkingMunicipal::orderBy('id')->get()->modelKeys())->toBe($spaces->modelKeys())
+        ->and(ParkingMunicipal::where('published_import_id', $import->id)->count())->toBe(2)
+        ->and($import->before_values)->toHaveCount(2);
+    foreach ($import->identity_resolution as $identity) {
+        expect($identity['facility_id'])->toBeNull()->and($identity['method'])->toBe('regulation_group')
+            ->and($identity['decision']['facility_ids'])->toBe($spaces->modelKeys())
+            ->and($identity['decision']['actor_id'])->toBe($user->id)
+            ->and($identity['decision']['reason'])->toBe($data['reason'])
+            ->and($identity['decision']['incoming_ids'])->toEqualCanonicalizing(array_column($group['incoming'], 'external_id'))
+            ->and($identity['decision']['previous_ids'])->toEqualCanonicalizing(array_column($group['retained'], 'external_id'));
+    }
+    $this->travel(5)->minutes();
+    $again = $service->intake(json_encode([...identityMunicipalDelivery([stockholmRule(21, 'A', '3'), stockholmRule(22, 'A', '3')]), 'dataset' => 'se-stockholm', 'selection' => 'prorelsehindrad-all'], JSON_THROW_ON_ERROR), $user);
+    $repeat = $service->review($again);
+    $pair = $repeat['identity_groups'][0]['continuity'];
+    expect($pair['previous_ids'])->toBe($identity['decision']['incoming_ids'])
+        ->and($pair['previous_source']['source_attributes']['properties']['PARKING_RATE'])->toBe('2');
+    $this->travel(5)->minutes();
+    $next = $service->intake(json_encode([...identityMunicipalDelivery([stockholmRule(11, 'A', '2')]), 'dataset' => 'se-stockholm', 'selection' => 'prorelsehindrad-all'], JSON_THROW_ON_ERROR), $user);
+    $split = $service->review($next);
+    expect($split['counts']['conflict'])->toBe(1)->and($split['identity_groups'])->toBeEmpty()
+        ->and($split['identities'][0]['facility_id'])->toBeNull()
+        ->and(app(DatasetPublicationPolicy::class)->assess($next, $next->datasetSource, $split)['counts']['newly_missing'])->toBe(2);
+});
+
+it('refuses Stockholm pair preservation for unequal claims or protected UUIDs', function (string $case) {
+    [$service, $import, $user] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', $case === 'old rate' ? '4' : '1')],
+        [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', $case === 'new rate' ? '3' : '2')],
+    );
+    $space = ParkingMunicipal::firstOrFail();
+    $review = $service->review($import);
+    $data = ['decision' => 'preserve_group', 'group_key' => $review['identity_groups'][0]['key'], 'review_token' => $review['token'], 'reason' => 'Test'];
+    if ($case === 'favorite') {
+        Favorite::factory()->for($user)->create(['favoritable_type' => $space->getMorphClass(), 'favoritable_id' => $space->id]);
+    }
+    if ($case === 'hidden') {
+        $space->update(['visibility' => false]);
+    }
+    if ($case === 'correction') {
+        $space->update(['street' => 'Corrected']);
+    }
+    $now = $service->review($import);
+    expect($now['identity_groups'][0]['continuity'])->toBeNull()->and($now['counts']['conflict'])->toBe(2);
+    $this->actingAs($user)->patch(route('app.imports.update', $import), [...$data, 'review_token' => $now['token']])->assertSessionHasErrors('identity');
+    expect($import->refresh()->identity_decisions)->toBeNull();
+})->with(['old rate', 'new rate', 'favorite', 'hidden', 'correction']);
+
+it('rechecks a retained Stockholm group when a favorite appears before publication', function () {
+    [$service, $import, $user] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', '1')],
+        [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', '2')],
+    );
+    $review = $service->review($import);
+    $group = $review['identity_groups'][0];
+    $url = route('app.imports.update', $import);
+    $data = ['decision' => 'preserve_group', 'group_key' => $group['key'], 'review_token' => $review['token'], 'reason' => 'Same pair'];
+    $this->actingAs($user)->patch($url, [...$data, 'group_targets' => $group['continuity']['facility_ids']])->assertSessionHasErrors('group_targets');
+    $this->patch($url, $data)->assertSessionHasNoErrors();
+    $ready = $service->review($import->refresh());
+    expect($ready['counts']['conflict'])->toBe(0);
+    $space = ParkingMunicipal::firstOrFail();
+    Favorite::factory()->for($user)->create(['favoritable_type' => $space->getMorphClass(), 'favoritable_id' => $space->id]);
+    expect(fn () => $service->decide($import, $user, 'publish', null, $ready['token']))->toThrow(ValidationException::class);
+    expect($import->refresh()->state)->toBe('pending')->and($service->review($import)['counts']['conflict'])->toBe(2)
+        ->and($import->identity_decisions['pair:'.$group['key']]['reason'])->toBe($data['reason']);
 });
