@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\DatasetSource;
+use App\Models\ParkingMunicipal;
+use Illuminate\Support\Collection;
 
 final class StockholmRegulation
 {
@@ -35,5 +37,70 @@ final class StockholmRegulation
         $record['source_attributes'] = $feature;
 
         return MunicipalSnapshot::fingerprint($record);
+    }
+
+    /**
+     * Present equal-sized sets only. A shared key never decides which UUID belongs to a particular rule.
+     *
+     * @param  list<array<string,mixed>>  $records
+     * @param  list<array<string,mixed>>  $identities
+     * @param  Collection<string,ParkingMunicipal>  $spaces
+     * @return list<array<string,mixed>>
+     */
+    public static function groups(array $records, array $identities, Collection $spaces): array
+    {
+        $retained = [];
+        $claimed = array_fill_keys(array_filter(array_column($identities, 'facility_id')), true);
+        foreach ($spaces as $space) {
+            $key = self::key($space->source_record ?? []);
+            if ($key !== null) {
+                $retained[$key][] = $space;
+            }
+        }
+        $incoming = [];
+        foreach ($records as $index => $record) {
+            $key = self::key($record['source']);
+            if ($key !== null && count($retained[$key] ?? []) > 1) {
+                $incoming[$key][] = $index;
+            }
+        }
+        $groups = [];
+        foreach ($incoming as $key => $indices) {
+            $old = $retained[$key];
+            if (count($indices) !== count($old) || count($indices) > 100) {
+                continue;
+            }
+            foreach ($indices as $index) {
+                $match = $identities[$index];
+                if ($match['method'] !== 'review' || $match['decision'] !== null || $match['facility_id'] !== null
+                    || array_diff(collect($old)->pluck('id')->all(), array_column($match['candidates'], 'id'))) {
+                    continue 2;
+                }
+            }
+            foreach ($old as $space) {
+                if (isset($claimed[$space->id])) {
+                    continue 2;
+                }
+            }
+            $source = $records[$indices[0]]['source'];
+            $properties = $source['source_attributes']['properties'];
+            $groups[] = [
+                'key' => $key, 'street' => $source['street'], 'citation' => $properties['CITATION'], 'extent' => $properties['EXTENT_NO'],
+                'incoming' => array_map(fn (int $index): array => self::summary($records[$index]['source']), $indices),
+                'retained' => array_map(fn (ParkingMunicipal $space): array => ['id' => $space->id, ...self::summary($space->source_record)], $old),
+            ];
+        }
+
+        return $groups;
+    }
+
+    /** @param array<string,mixed> $record
+     * @return array{external_id:string,rate:?string}
+     */
+    private static function summary(array $record): array
+    {
+        $rate = $record['source_attributes']['properties']['PARKING_RATE'] ?? null;
+
+        return ['external_id' => $record['external_id'], 'rate' => is_scalar($rate) ? (string) $rate : null];
     }
 }

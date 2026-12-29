@@ -559,3 +559,36 @@ it('does not infer a Stockholm regulation across competing claims or meaningful 
     [$service, $import] = $case === 'another source' ? reviewMunicipalTransition($old, $new) : stockholmTransition($old, $new);
     expect($service->review($import)['counts']['conflict'])->toBe(count($new));
 })->with(['old duplicate', 'incoming duplicate', 'address', 'hours', 'another source']);
+
+it('requires an explicit bijection for a Stockholm group and preserves the reviewer per decision', function () {
+    [$service,$import,$user] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', '1')],
+        [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', '2')],
+    );
+    $review = $service->review($import);
+    expect($review['identity_groups'])->toHaveCount(1)->and($review['counts']['conflict'])->toBe(2);
+    $group = $review['identity_groups'][0];
+    $ids = array_reverse(array_column($group['retained'], 'id'));
+    $url = route('app.imports.update', $import);
+    $this->actingAs($user);
+    $data = ['decision' => 'resolve_group', 'review_token' => $review['token'], 'group_key' => $group['key'], 'reason' => 'Checked original decisions', 'group_targets' => $ids];
+    $this->patch($url, [...$data, 'group_targets' => [$ids[0], $ids[0]]])->assertSessionHasErrors('group_targets.0');
+    $this->patch($url, [...$data, 'group_targets' => [$ids[0], (string) Str::uuid()]])->assertSessionHasErrors('identity');
+    expect($import->refresh()->identity_decisions ?? [])->toBeEmpty();
+    $this->patch($url, $data)->assertSessionHasNoErrors();
+    $this->patch($url, $data)->assertSessionHasErrors('identity');
+    $after = $service->review($import->refresh());
+    expect($import->state)->toBe('pending')->and($after['identity_groups'])->toBeEmpty()
+        ->and(array_column($after['identities'], 'facility_id'))->toBe($ids);
+    foreach ($after['identities'] as $row) {
+        expect($row['decision']['actor_id'])->toBe($user->id)->and($row['decision']['reason'])->toBe($data['reason']);
+    }
+});
+
+it('excludes unequal Stockholm groups from bulk review', function () {
+    [$service,$import] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', '1')],
+        [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', '2'), stockholmRule(13, 'A', '2')],
+    );
+    expect($service->review($import)['identity_groups'])->toBeEmpty();
+});
