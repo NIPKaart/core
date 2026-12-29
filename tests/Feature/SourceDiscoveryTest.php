@@ -258,7 +258,8 @@ it('discovers approves publishes and repeats a Belgian source without inventing 
     $this->freezeTime();
     Queue::fake([ProcessDatasetDelivery::class]);
     $admin = discoveryAdmin();
-    $province = Province::factory()->state(['geocode' => 'BE-WNA'])->for(Country::factory()->state(['code' => 'BE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    $province = Country::where('code', 'BE')->sole()->provinces()->where('geocode', 'BE-WNA')->sole();
     $handler = discoveryBucket();
     $json = namurDiscoveryDelivery();
 
@@ -329,7 +330,8 @@ it('discovers approves publishes and repeats the Hamburg P+R catalog with German
     $this->freezeTime();
     Notification::fake();
     Queue::fake([ProcessDatasetDelivery::class]);
-    $province = Province::factory()->state(['geocode' => 'DE-HH'])->for(Country::factory()->state(['code' => 'DE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
+    $province = Country::where('code', 'DE')->sole()->provinces()->where('geocode', 'DE-HH')->sole();
     $admin = discoveryAdmin();
     $handler = discoveryBucket();
     $data = json_decode(discoveryDelivery(), true);
