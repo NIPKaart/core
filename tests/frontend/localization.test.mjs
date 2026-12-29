@@ -72,6 +72,7 @@ function load(path, i18n) {
             if (name === '@/components/ui/label') return { Label: element('label') };
             if (name === '@/components/ui/textarea') return { Textarea: element('textarea') };
             if (name === '@/lib/icon-factory') return { getBlueMarkerIcon: () => ({}), getParkingStatusIcon: () => ({}), getVioletMarkerIcon: () => ({}) };
+            if (name === './source-record') return load('pages/backend/imports/source-record.ts', i18n);
             if (name === './zoom-control') return { default: () => null };
             if (name === 'react-leaflet') {
                 const Layer = ({ name, children }) => React.createElement('fieldset', { 'aria-label': name }, children);

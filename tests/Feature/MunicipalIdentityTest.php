@@ -482,3 +482,26 @@ it('preserves three coincident Stockholm rules across a feature ID rotation', fu
         $ids['LTFR_P_RORELSEHINDRADE.3'], $ids['LTFR_P_RORELSEHINDRADE.2'], $ids['LTFR_P_RORELSEHINDRADE.1'],
     ]);
 });
+
+it('only proposes an isolated point just outside a matching bay and never assigns it automatically', function () {
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('old', 4.900025), identityMunicipalRecord('other', 4.901025), identityMunicipalRecord('shared', 4.902025)],
+        [identityPolygon('bay'), [...identityPolygon('different', 4.901), 'street' => 'Elsewhere'], identityPolygon('first', 4.902), identityPolygon('second', 4.90205)],
+    );
+    $rows = $service->review($import)['identities'];
+    expect(array_column($rows, 'method'))->toBe(['review', 'review', 'review', 'review']);
+    expect(array_column($rows, 'suggested_id'))->toBe([ParkingMunicipal::where('external_id', 'old')->sole()->id, null, null, null]);
+    expect($rows[0]['candidates'][0]['point_relation'])->toBe('outside');
+    expect($rows[0]['candidates'][0]['edge_distance'])->toBeBetween(0.3, 0.4);
+    $this->actingAs($user)->get(route('app.imports.show', $import))->assertInertia(fn (Assert $page) => $page
+        ->has('review.identity_suggestions', 1)->where('review.identity_suggestions.0.external_id', 'bay'));
+});
+
+it('flags a candidate already assigned outside the review filter', function () {
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('old')],
+        [identityMunicipalRecord('retained'), identityMunicipalRecord('nearby', 4.90005)],
+    );
+    $this->actingAs($user)->get(route('app.imports.show', [$import, 'filter' => 'identity']))->assertInertia(fn (Assert $page) => $page
+        ->has('review.rows', 1)->where('review.rows.0.identity.candidates.0.assigned_to', 'retained'));
+});

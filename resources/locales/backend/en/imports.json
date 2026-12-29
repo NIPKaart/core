@@ -272,6 +272,20 @@
     },
     "live_stale": "The latest live measurement is from {{time}}. No new measurements arrive; visitors see the occupancy as stale.",
     "identity": {
+        "attributes": "Compare source attributes",
+        "shape": "Shape",
+        "citation": "Regulation",
+        "extent": "Section (EXTENT_NO)",
+        "occupied": "Already linked to source ID {{id}} in this delivery. Check that link before choosing this location again.",
+        "in_use": "In use",
+        "inside": "The old point is inside the bay",
+        "boundary": "The old point is on the boundary",
+        "outside": "The old point is outside the bay",
+        "edge": "Distance to boundary",
+        "identical": "Source coordinates are identical. Check the regulation too.",
+        "equivalent": "Shapes coincide but the coordinate sequences differ.",
+        "show_existing": "Show existing location",
+        "hide_existing": "Hide existing location",
         "title": "Facility identity",
         "review": "Review identity",
         "hint": "Compare the source record with existing parking locations. Distance alone does not establish identity. A decision takes effect when the data is published.",
@@ -296,6 +310,7 @@
             "source_precision": "Known source ID and nearly identical shape"
         },
         "observation_reference": "This source has changing facility IDs. Occupancy deliveries must include same-fetch identity claims or an exact catalog reference. New or ambiguous facilities do not receive occupancy updates.",
+        "near_edge": "Point outside the bay, about {{cm}} cm from the boundary",
         "contained": "Point inside polygon, check the street name",
         "similar": "Same street, small shape change"
     },

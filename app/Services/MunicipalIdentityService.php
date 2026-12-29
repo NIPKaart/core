@@ -29,6 +29,12 @@ class MunicipalIdentityService
         $decisions = $import->identity_decisions ?? [];
         $candidates = $this->candidates($import);
         $rows = [];
+        $candidateCounts = [];
+        foreach ($candidates as $options) {
+            foreach ($options as $option) {
+                $candidateCounts[$option['id']] = ($candidateCounts[$option['id']] ?? 0) + 1;
+            }
+        }
         $reserved = [];
         $fallbacks = [];
         foreach ($import->records as $record) {
@@ -85,10 +91,15 @@ class MunicipalIdentityService
                     $fallbacks[count($rows)] = $id;
                 }
             }
+            $suggested = $match['id'] ?? null;
+            if (count($options) === 1 && $options[0]['near_edge'] && $candidateCounts[$options[0]['id']] === 1
+                && ($knownId === null || $knownId === $options[0]['id'])) {
+                $suggested = $options[0]['id'];
+            }
             $rows[] = [
                 'external_id' => $externalId, 'facility_id' => $id, 'method' => $method,
                 'candidates' => $options, 'decision' => $decision,
-                'suggested_id' => $method === 'review' && $decision === null ? ($match['id'] ?? null) : null,
+                'suggested_id' => $method === 'review' && $decision === null ? $suggested : null,
             ];
         }
         // A weaker claim cannot displace an exact or manual link, regardless of delivery order.
@@ -155,6 +166,14 @@ class MunicipalIdentityService
             )
             SELECT incoming.external_id, existing.id, existing.source_record,
                 incoming.source, ST_Distance(incoming.position, existing.position) AS distance_metres,
+                CASE WHEN GeometryType(incoming.shape) = 'POLYGON' AND GeometryType(existing.shape) = 'POINT'
+                    AND ST_IsValid(incoming.shape) THEN
+                    CASE WHEN ST_Contains(incoming.shape, existing.shape) THEN 'inside'
+                        WHEN ST_Covers(incoming.shape, existing.shape) THEN 'boundary' ELSE 'outside' END
+                END AS point_relation,
+                CASE WHEN GeometryType(incoming.shape) = 'POLYGON' AND GeometryType(existing.shape) = 'POINT'
+                    AND ST_IsValid(incoming.shape) THEN ST_Distance(ST_Boundary(incoming.shape)::geography, existing.position)
+                END AS edge_distance,
                 CASE WHEN coverage.points = 1 AND coverage.polygons = 1
                     THEN ST_IsValid(incoming.shape) AND ST_Contains(incoming.shape, existing.shape)
                     ELSE false END AS point_in_polygon,
@@ -185,6 +204,11 @@ class MunicipalIdentityService
             $result[$row->external_id][] = [
                 'id' => $row->id, 'name' => $old['street'] ?? $old['external_id'],
                 'distance_metres' => (float) $row->distance_metres,
+                'near_edge' => $row->point_relation === 'outside' && $row->edge_distance > 0 && $row->edge_distance <= 1
+                    && $row->distance_metres <= 20 && $named && $sameStreet && $source['access_category'] === 'general'
+                    && in_array($old['access_category'], ['unknown', 'general'], true),
+                'point_relation' => $row->point_relation,
+                'edge_distance' => $row->edge_distance === null ? null : (float) $row->edge_distance,
                 'previous_external_id' => $old['external_id'],
                 'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
                     && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),

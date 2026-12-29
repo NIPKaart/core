@@ -1,13 +1,18 @@
 import { Button } from '@/components/ui/button';
 import { translateSourceValue } from '@/utils/translation';
 import { useTranslation } from 'react-i18next';
-import type { Claim, Row } from './source-record';
+import { sourceProperties, type Claim, type Row } from './source-record';
 
 export default function SourceComparison({ row, onShowMap }: { row: Row; onShowMap: () => void }) {
     const { t } = useTranslation('backend/imports');
     const both = Boolean(row.before && row.after);
     const sides = (['before', 'after'] as const).filter((side) => row[side]);
     const facility = (row.after ?? row.before)?.facility_type !== undefined;
+    const previous = sourceProperties(row.before);
+    const incoming = sourceProperties(row.after);
+    const properties = [...new Set([...Object.keys(previous), ...Object.keys(incoming)])].filter(
+        (key) => key !== 'regimes' && (previous[key] != null || incoming[key] != null),
+    );
     const facilityFields = [
         { key: 'name', label: t('fields.name'), value: (claim: Claim) => claim.name ?? t('unknown') },
         { key: 'source_name', label: t('fields.source_name'), value: (claim: Claim) => claim.source_name ?? t('unknown') },
@@ -23,7 +28,7 @@ export default function SourceComparison({ row, onShowMap }: { row: Row; onShowM
         {
             key: 'source_attributes',
             label: t('comparison_orientation'),
-            value: (claim: Claim) => String(claim.source_attributes?.orientation ?? t('unknown')),
+            value: (claim: Claim) => String(claim.orientation ?? claim.source_attributes?.orientation ?? t('unknown')),
         },
     ];
     const fields = [
@@ -69,7 +74,44 @@ export default function SourceComparison({ row, onShowMap }: { row: Row; onShowM
                     </div>
                 ))}
             </div>
-            {!facility && (
+            {!facility && properties.length > 0 && (
+                <details className="rounded-lg border p-3">
+                    <summary className="cursor-pointer font-medium">{t('identity.attributes')}</summary>
+                    <table className="mt-2 w-full table-fixed text-left text-xs">
+                        <thead>
+                            <tr>
+                                <th scope="col">{t('comparison_field')}</th>
+                                {sides.map((side) => (
+                                    <th key={side} scope="col">
+                                        {t(side)}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {properties.map((key) => {
+                                const changed = both && JSON.stringify(previous[key]) !== JSON.stringify(incoming[key]);
+                                return (
+                                    <tr key={key} className={changed ? 'border-t bg-amber-500/10 font-semibold' : 'border-t'}>
+                                        <th scope="row" className="py-2 break-all">
+                                            {key}
+                                        </th>
+                                        {sides.map((side) => {
+                                            const value = (side === 'before' ? previous : incoming)[key];
+                                            return (
+                                                <td key={side} className="p-1 break-words">
+                                                    {value == null ? t('unknown') : typeof value === 'object' ? JSON.stringify(value) : String(value)}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </details>
+            )}
+            {!facility && (sides.some((side) => Array.isArray(row[side]?.source_attributes?.regimes)) || !properties.length) && (
                 <details className="rounded-lg border p-4">
                     <summary className="cursor-pointer font-medium">{t('comparison_rules')}</summary>
                     <div className={`mt-3 grid gap-4 ${both ? 'sm:grid-cols-2' : ''}`}>

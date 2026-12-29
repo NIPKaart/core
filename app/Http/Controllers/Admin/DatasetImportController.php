@@ -136,6 +136,7 @@ class DatasetImportController extends Controller
                     return [
                         'external_id' => $row['external_id'], 'street' => $row['after']['street'],
                         'contained' => $candidate['point_in_polygon'], 'previous' => $candidate['name'], 'previous_id' => $candidate['previous_external_id'],
+                        'edge' => $candidate['near_edge'] ? $candidate['edge_distance'] : null,
                         'distance' => round($candidate['distance_metres'], 1),
                     ];
                 })->values();
@@ -159,6 +160,13 @@ class DatasetImportController extends Controller
         $total = count($rows);
         $pages = max(1, (int) ceil($total / 25));
         $page = max(1, min((int) $request->query('page', 1), $pages));
+        // Use the entire delivery, including assignments outside the current filter and page.
+        $assigned = [];
+        foreach ($review['identities'] ?? [] as $identity) {
+            if ($identity['facility_id'] !== null && $identity['method'] !== 'review') {
+                $assigned[$identity['facility_id']] = $identity['external_id'];
+            }
+        }
         $review['rows'] = array_slice($rows, ($page - 1) * 25, 25);
         $candidateIds = collect($review['rows'])->flatMap(fn (array $row): array => $row['identity']['candidates'] ?? [])->pluck('id')->unique();
         $model = $datasetImport->datasetSource->target_type === 'offstreet' ? ParkingOffstreet::class : ParkingMunicipal::class;
@@ -166,6 +174,8 @@ class DatasetImportController extends Controller
         foreach ($review['rows'] as &$row) {
             if (isset($row['identity'])) {
                 foreach ($row['identity']['candidates'] as &$candidate) {
+                    $other = $assigned[$candidate['id']] ?? null;
+                    $candidate['assigned_to'] = $other !== $row['external_id'] ? $other : null;
                     $candidate['source'] = $candidates->get($candidate['id'])?->source_record;
                 }
                 unset($candidate);
