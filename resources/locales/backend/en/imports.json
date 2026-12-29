@@ -295,6 +295,11 @@
         "compare_links": "Compare links",
         "link_hint": "Select only pairs that describe the same location. Up to 100 suggestions appear at a time. Review uncertain locations individually on the map.",
         "link_distance": "Distance between centres",
+        "groups": "Review regulations by group",
+        "group_hint": "These rules cannot be distinguished reliably. Only link each new rule to its previous rule with additional evidence. Leave the group open if unsure.",
+        "incoming_rule": "New rule",
+        "choose_rule": "Choose an existing rule",
+        "clear_links": "Clear selections",
         "link_reason": "Reason for the selected links",
         "save_links": "Save links",
         "methods": {

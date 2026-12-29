@@ -8,6 +8,7 @@ use App\Models\DatasetSource;
 use App\Models\ParkingMunicipal;
 use App\Models\User;
 use App\Support\MunicipalSnapshot;
+use App\Support\StockholmRegulation;
 use App\Traits\StagesDatasetImports;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,8 @@ class MunicipalImportService implements DatasetImporter
         }
         $existing = $query->get()->keyBy('id');
         $identities = $this->identity->resolve($import, $existing);
+        $groups = $import->state === 'pending' && StockholmRegulation::appliesTo($source)
+            ? StockholmRegulation::groups($import->records, $identities, $existing) : [];
         $rows = [];
         $counts = ['new' => 0, 'changed' => 0, 'unchanged' => 0, 'missing' => 0, 'conflict' => 0];
         foreach ($import->records as $index => $record) {
@@ -113,7 +116,7 @@ class MunicipalImportService implements DatasetImporter
             $blockers[] = 'Bronwijzigingen conflicteren met handmatig aangepaste velden. Publicatie is geblokkeerd.';
         }
 
-        return ['identities' => $identities, 'rows' => $rows, 'counts' => $counts, 'derivations' => $derivations, 'blockers' => $blockers, 'token' => MunicipalSnapshot::fingerprint([$source->configuration(), $source->last_published_retrieved_at, $rows, $import->identity_decisions])];
+        return ['identity_groups' => $groups, 'identities' => $identities, 'rows' => $rows, 'counts' => $counts, 'derivations' => $derivations, 'blockers' => $blockers, 'token' => MunicipalSnapshot::fingerprint([$source->configuration(), $source->last_published_retrieved_at, $rows, $import->identity_decisions, $groups])];
     }
 
     /** Records an explicit identity decision without changing published municipal spaces. */
@@ -128,11 +131,20 @@ class MunicipalImportService implements DatasetImporter
         $this->recordIdentities($import, $actor, $externalIds, null, $reason, $token, true);
     }
 
-    /** @param  list<string>  $externalIds */
-    private function recordIdentities(DatasetImport $import, User $actor, array $externalIds, ?string $facilityId, string $reason, string $token, bool $suggested): void
+    /** @param list<string> $targets */
+    public function resolveGroup(DatasetImport $import, User $actor, string $key, array $targets, string $reason, string $token): void
+    {
+        $this->recordIdentities($import, $actor, [], null, $reason, $token, false, $key, $targets);
+    }
+
+    /**
+     * @param  list<string>  $externalIds
+     * @param  list<string>  $targets
+     */
+    private function recordIdentities(DatasetImport $import, User $actor, array $externalIds, ?string $facilityId, string $reason, string $token, bool $suggested, ?string $groupKey = null, array $targets = []): void
     {
         Gate::forUser($actor)->authorize('update', $import);
-        DB::transaction(function () use ($import, $actor, $externalIds, $facilityId, $reason, $token, $suggested) {
+        DB::transaction(function () use ($import, $actor, $externalIds, $facilityId, $reason, $token, $suggested, $groupKey, $targets) {
             $source = DatasetSource::whereKey($import->dataset_source_id)->lockForUpdate()->firstOrFail();
             $import = DatasetImport::whereKey($import->id)->lockForUpdate()->firstOrFail();
             $import->setRelation('datasetSource', $source);
@@ -140,19 +152,30 @@ class MunicipalImportService implements DatasetImporter
             if ($import->state !== 'pending' || $import->isSuperseded() || ! hash_equals($review['token'], $token)) {
                 throw ValidationException::withMessages(['identity' => 'De levering is veranderd of al beoordeeld. Bekijk de verschillen opnieuw.']);
             }
+            if ($groupKey !== null) {
+                $group = collect($review['identity_groups'])->firstWhere('key', '===', $groupKey);
+                $allowed = array_column($group['retained'] ?? [], 'id');
+                $submitted = $targets;
+                sort($allowed, SORT_STRING);
+                sort($submitted, SORT_STRING);
+                if ($group === null || $allowed !== $submitted || trim($reason) === '') {
+                    throw ValidationException::withMessages(['identity' => 'Controleer alle koppelingen in deze groep opnieuw.']);
+                }
+                $externalIds = array_column($group['incoming'], 'external_id');
+            }
             $identities = collect($review['identities'])->keyBy('external_id');
             if ($facilityId !== null && ! ParkingMunicipal::where('dataset_source_id', $source->id)->whereKey($facilityId)->exists()) {
                 throw ValidationException::withMessages(['identity' => 'De gekoppelde locatie hoort niet bij deze dataset.']);
             }
             $decisions = $import->identity_decisions ?? [];
-            foreach ($externalIds as $externalId) {
+            foreach ($externalIds as $index => $externalId) {
                 $row = $identities->get($externalId);
                 if ($row === null || ($suggested && $row['suggested_id'] === null)) {
                     throw ValidationException::withMessages(['identity' => 'Controleer de voorgestelde koppelingen opnieuw.']);
                 }
                 $key = hash('sha256', $externalId);
                 $decisions[$key] = [
-                    'facility_id' => $suggested ? $row['suggested_id'] : $facilityId,
+                    'facility_id' => $suggested ? $row['suggested_id'] : ($targets[$index] ?? $facilityId),
                     'reason' => $reason, 'actor_id' => $actor->id,
                     'decided_at' => now()->toISOString(), 'previous' => $decisions[$key] ?? null,
                 ];

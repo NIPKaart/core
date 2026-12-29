@@ -295,6 +295,11 @@
         "compare_links": "Koppelingen vergelijken",
         "link_hint": "Vink alleen koppelingen aan die dezelfde locatie beschrijven. Je ziet maximaal 100 voorstellen per keer. Bij twijfel kun je de locaties apart op de kaart beoordelen.",
         "link_distance": "Afstand tussen middelpunten",
+        "groups": "Regelingen per groep beoordelen",
+        "group_hint": "Deze regels zijn niet uniek te onderscheiden. Kies alleen met aanvullend bewijs voor elke nieuwe regel de juiste oude regel. Laat de groep bij twijfel open.",
+        "incoming_rule": "Nieuwe regel",
+        "choose_rule": "Kies een bestaande regel",
+        "clear_links": "Keuzes wissen",
         "link_reason": "Reden voor de gekozen koppelingen",
         "save_links": "Koppelingen bewaren",
         "methods": {

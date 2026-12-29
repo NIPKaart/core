@@ -197,17 +197,26 @@ class DatasetImportController extends Controller
     {
         Gate::authorize('update', $datasetImport);
         $data = $request->validate([
-            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions'], 'reason' => ['nullable', 'string', 'max:2000'],
+            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions,resolve_group'], 'reason' => ['nullable', 'string', 'max:2000'],
             'review_token' => ['required', 'string', 'size:64'],
+            'group_key' => ['required_if:decision,resolve_group', 'string', 'size:64'],
+            'group_targets' => ['required_if:decision,resolve_group', 'array', 'list', 'min:2', 'max:100'],
+            'group_targets.*' => ['required', 'uuid', 'distinct'],
             'suggestion_ids' => ['required_if:decision,confirm_suggestions', 'array', 'list', 'min:1', 'max:100'],
             'suggestion_ids.*' => ['required', 'string', 'distinct:strict', 'max:255'],
             'external_id' => ['required_if:decision,resolve_identity', 'string', 'max:255'],
             'facility_id' => ['nullable', 'string', 'max:255'],
             'geometry_reviewed' => ['sometimes', 'boolean'],
         ]);
-        if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions'], true)) {
+        if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions', 'resolve_group'], true)) {
             if (trim($data['reason'] ?? '') === '') {
                 throw ValidationException::withMessages(['reason' => 'Een locatiekoppeling vereist een reden.']);
+            }
+            if ($data['decision'] === 'resolve_group') {
+                abort_unless($datasetImport->datasetSource->target_type === 'municipal', 422);
+                $municipal->resolveGroup($datasetImport, $request->user(), $data['group_key'], $data['group_targets'], $data['reason'], $data['review_token']);
+
+                return back();
             }
             if ($data['decision'] === 'confirm_suggestions') {
                 abort_unless($datasetImport->datasetSource->target_type === 'municipal', 422);

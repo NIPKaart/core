@@ -24,6 +24,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GeoJSON, MapContainer, ScaleControl, Tooltip, useMap } from 'react-leaflet';
 import AutomaticPublicationNotice from './automatic-publication-notice';
+import IdentityGroups, { type IdentityGroup } from './identity-groups';
 import IdentitySuggestions, { type IdentitySuggestion } from './identity-suggestions';
 import { useImportSearch } from './import-search';
 import type { Dataset, Import } from './index';
@@ -44,6 +45,7 @@ type Props = {
         derivations: number;
         geometry_ids: string[];
         identity_count: number;
+        identity_groups?: IdentityGroup[];
         identity_suggestions?: IdentitySuggestion[];
         map_points: MapPoint[];
         counts: Record<Row['status'], number>;
@@ -272,6 +274,9 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                             ))}
                         </nav>
                         <div className="flex flex-wrap items-center gap-3">
+                            {pending && !!review.identity_groups?.length && (
+                                <IdentityGroups key={review.token} deliveryId={delivery.id} token={review.token} groups={review.identity_groups} />
+                            )}
                             {pending && !!review.identity_suggestions?.length && (
                                 <IdentitySuggestions
                                     key={review.token}

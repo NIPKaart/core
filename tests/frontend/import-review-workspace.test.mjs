@@ -693,7 +693,8 @@ test('municipal suggestions require explicit selection and one reason, without t
         token: 'current-review',
         suggestions: [{ external_id: '003', street: 'New', previous: 'Old', previous_id: '009', contained: true, distance: 0.4 }],
     };
-    const render = () => find(app.render(app.exports.default, props), (node) => node.type === 'Form').props.children({ processing: false, errors: {} });
+    const render = () =>
+        find(app.render(app.exports.default, props), (node) => node.type === 'Form').props.children({ processing: false, errors: {} });
     const checkbox = find(render(), (node) => node.type === 'Checkbox');
     assert.equal(checkbox.props.checked, false);
     assert.equal(checkbox.props.name, 'suggestion_ids[]');
@@ -703,7 +704,10 @@ test('municipal suggestions require explicit selection and one reason, without t
     assert.equal(find(render(), (node) => node.props?.type === 'submit').props.disabled, false);
     assert.equal(find(render(), (node) => node.props?.name === 'reason').props.required, true);
     assert.equal(find(render(), (node) => node.props?.name === 'review_token').props.value, props.token);
-    assert.equal(find(render(), (node) => node.props?.name === 'facility_id'), null);
+    assert.equal(
+        find(render(), (node) => node.props?.name === 'facility_id'),
+        null,
+    );
 });
 
 test('submetre distances are distinguishable from identical positions', () => {
@@ -712,4 +716,24 @@ test('submetre distances are distinguishable from identical positions', () => {
     assert.equal(reviewDistance(0.001, 'nl'), '< 1 cm');
     assert.equal(reviewDistance(0.152, 'nl'), '15 cm');
     assert.equal(reviewDistance(5.36, 'nl'), '5,4 m');
+});
+
+test('group review starts empty and requires separate retained locations', () => {
+    const app = mount('identity-groups.tsx');
+    const props = {
+        deliveryId: 1,
+        token: 'review',
+        groups: [{ key: 'group', incoming: [{ external_id: 'a' }, { external_id: 'b' }], retained: [{ id: 'x' }, { id: 'y' }] }],
+    };
+    const render = () =>
+        find(app.render(app.exports.default, props), (node) => node.type === 'Form').props.children({ processing: false, errors: {} });
+    const empty = () => find(render(), (node) => node.type === 'Select' && node.props.value === '');
+    const disabled = () => find(render(), (node) => node.props?.type === 'submit').props.disabled;
+    assert.equal(disabled(), true);
+    empty().props.onValueChange('x');
+    assert.equal(disabled(), true);
+    assert.equal(find(empty(), (node) => node.type === 'SelectItem' && node.props.value === 'x').props.disabled, true);
+    empty().props.onValueChange('y');
+    assert.equal(disabled(), false);
+    assert.equal(find(render(), (node) => node.props?.name === 'reason').props.required, true);
 });
