@@ -312,10 +312,13 @@
             "name_type_location": "Naam, type en locatie komen overeen",
             "review": "Beoordeling nodig",
             "manual": "Handmatig beoordeeld",
+            "stable_point": "Unieke Haagse vak-ID en GUID, verschuiving tot één meter",
             "source_precision": "Bekende bron-ID en vrijwel identieke vorm"
         },
         "observation_reference": "Deze bron heeft veranderende locatie-ID’s. Bezettingsleveringen moeten kenmerken uit dezelfde bronophaling of een exacte catalogusverwijzing meesturen. Nieuwe of twijfelachtige locaties krijgen nog geen bezetting.",
         "near_edge": "Punt buiten het vak, circa {{cm}} cm van de rand",
+        "street_missing": "Punt binnen vlak, straatnaam ontbreekt in minstens één levering",
+        "street_different": "Punt binnen vlak, straatnamen verschillen",
         "contained": "Punt binnen vlak, controleer de straatnaam",
         "similar": "Zelfde straat, kleine vormwijziging"
     },

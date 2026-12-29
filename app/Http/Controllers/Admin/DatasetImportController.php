@@ -135,6 +135,7 @@ class DatasetImportController extends Controller
 
                     return [
                         'external_id' => $row['external_id'], 'street' => $row['after']['street'],
+                        'street_evidence' => $candidate['street_evidence'] ?? null,
                         'contained' => $candidate['point_in_polygon'], 'previous' => $candidate['name'], 'previous_id' => $candidate['previous_external_id'],
                         'edge' => $candidate['near_edge'] ? $candidate['edge_distance'] : null,
                         'distance' => round($candidate['distance_metres'], 1),

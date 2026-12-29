@@ -299,6 +299,47 @@ it('shows only uncertain identity tasks with source evidence from the same datas
         ->has('review.rows', 0)->where('review.identity_count', 1));
 });
 
+it('requires a unique stable Den Haag point and at most one metre of movement', function (string $case) {
+    $old = [...identityMunicipalRecord('1234567'), 'street' => null, 'number' => 2, 'orientation' => 'parallel', 'source_attributes' => [
+        'ID' => 1234567, 'PARKEERVAK_ID' => '1234567', 'GUID' => '{AC456789-1234-CABC-9999-000000000001}', 'BEGINDATUM' => '2025-01-01', 'CAPACITEIT' => 2,
+    ]];
+    $new = $old;
+    $new['geometry']['coordinates'][0] += $case === 'far' ? 0.00002 : 0.000014;
+    $new['source_attributes']['BEGINDATUM'] = '2026-01-01';
+    if ($case === 'capacity') {
+        $new['number'] = $new['source_attributes']['CAPACITEIT'] = 4;
+    }
+    if ($case === 'reused') {
+        $new['source_attributes']['GUID'] = '{'.Str::uuid().'}';
+    }
+    $records = [$new];
+    if ($case === 'duplicate') {
+        $other = $new;
+        $other['external_id'] = '9876543';
+        $other['geometry']['coordinates'][0] += 0.01;
+        $records[] = $other;
+    }
+    [$service, $import] = reviewMunicipalTransition([$old], $records);
+    if ($case !== 'other dataset') {
+        $import->datasetSource->forceFill(['code' => 'nl-den-haag', 'selection' => 'algemeen-wfs-all']);
+    }
+    $identity = $service->review($import)['identities'][0];
+    expect($identity['method'])->toBe($case === 'near' ? 'stable_point' : 'review')
+        ->and($identity['facility_id'])->toBe($case === 'near' ? ParkingMunicipal::sole()->id : null);
+})->with(['near', 'far', 'capacity', 'duplicate', 'reused', 'other dataset']);
+
+it('limits Eindhoven street equivalence to initials on unambiguous interior points', function (string $old, string $new, string $evidence) {
+    [$service, $import] = reviewMunicipalTransition(
+        [[...identityMunicipalRecord('old'), 'street' => $old]],
+        [[...identityPolygon('new'), 'street' => $new]],
+    );
+    $import->datasetSource->forceFill(['code' => 'nl-eindhoven', 'selection' => 'gehandicapten-all']);
+    $identity = $service->review($import)['identities'][0];
+    expect($identity['method'])->toBe($evidence === 'same' ? 'point_in_polygon' : 'review')
+        ->and($identity['candidates'][0]['street_evidence'])->toBe($evidence)
+        ->and($identity['suggested_id'])->toBe($evidence === 'same' ? null : ParkingMunicipal::sole()->id);
+})->with([['A. Teststraat', 'A Teststraat', 'same'], ['Bomanshof', 'Bomansplaats', 'different'], ['Niet ingevuld', 'Niet ingevuld', 'missing']]);
+
 function identityPolygon(string $id, float $x = 4.9): array
 {
     return [

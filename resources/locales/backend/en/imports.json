@@ -312,10 +312,13 @@
             "name_type_location": "Matching name, type and location",
             "review": "Review required",
             "manual": "Manually reviewed",
+            "stable_point": "Unique The Hague bay ID and GUID, shift of at most one metre",
             "source_precision": "Known source ID and nearly identical shape"
         },
         "observation_reference": "This source has changing facility IDs. Occupancy deliveries must include same-fetch identity claims or an exact catalog reference. New or ambiguous facilities do not receive occupancy updates.",
         "near_edge": "Point outside the bay, about {{cm}} cm from the boundary",
+        "street_missing": "Point inside polygon, street name missing in at least one delivery",
+        "street_different": "Point inside polygon, street names differ",
         "contained": "Point inside polygon, check the street name",
         "similar": "Same street, small shape change"
     },
