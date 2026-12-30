@@ -75,7 +75,14 @@ class MunicipalIdentityService
             $known = collect($options)->firstWhere('id', $knownId);
             $matches = array_values(array_filter($options, fn (array $option): bool => $option['point_in_polygon'] || $option['similar_shape'] || ($option['rounding_only'] && $option['id'] === $knownId)));
             $match = $equivalent === [] && count($matches) === 1 ? $matches[0] : null;
-            if ($knownId !== null && $knownId !== ($match['id'] ?? null)) {
+            // Eindhoven replaced its point inventory with an independently numbered E6a layer.
+            // A distant collision can only yield to a verified interior match on the same street.
+            $reused = $known !== null && $known['distance_metres'] > 20
+                && ($match['single_eindhoven_bay'] ?? false) && $match['point_in_polygon']
+                && $match['street_evidence'] === 'same' && $known['previous_external_id'] === $externalId
+                && $this->legacyEindhovenPoint($spaces->get($knownId)->source_record)
+                && $this->streetEvidence($spaces->get($knownId)->source_record['street'] ?? null, $record['source']['street'] ?? null, true) === 'different';
+            if ($knownId !== null && $knownId !== ($match['id'] ?? null) && ! $reused) {
                 $match = null;
             }
             $id = null;
@@ -282,15 +289,22 @@ class MunicipalIdentityService
      */
     private function singleEindhovenBay(array $old, array $new): bool
     {
-        $point = $old['source_attributes'] ?? [];
         $bay = $new['source_attributes'] ?? [];
 
-        return $old['access_category'] === 'unknown' && ($old['number'] ?? null) === 1
-            && ($point['aantal'] ?? null) === 1 && ($point['type_en_merk'] ?? null) === 'Parkeerplaats Gehandicapten'
-            && is_int($point['objectid'] ?? null) && (string) $point['objectid'] === $old['external_id']
+        return $this->legacyEindhovenPoint($old)
             && is_int($bay['objectid'] ?? null) && (string) $bay['objectid'] === $new['external_id']
             && ($bay['type'] ?? null) === 'e6a' && ($bay['type_parkeerplaats'] ?? null) === 'Algemene gehandicaptenparkeerplaats'
             && ($new['number'] ?? 1) === 1;
+    }
+
+    /** @param  array<string,mixed>  $old */
+    private function legacyEindhovenPoint(array $old): bool
+    {
+        $point = $old['source_attributes'] ?? [];
+
+        return $old['geometry']['type'] === 'Point' && $old['access_category'] === 'unknown' && ($old['number'] ?? null) === 1
+            && ($point['aantal'] ?? null) === 1 && ($point['type_en_merk'] ?? null) === 'Parkeerplaats Gehandicapten'
+            && is_int($point['objectid'] ?? null) && (string) $point['objectid'] === $old['external_id'];
     }
 
     /** @return array<string,int> */
