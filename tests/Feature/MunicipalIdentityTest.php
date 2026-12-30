@@ -707,6 +707,47 @@ it('retains a Stockholm pair as a set without inventing individual aliases acros
         ->and(app(DatasetPublicationPolicy::class)->assess($next, $next->datasetSource, $split)['counts']['newly_missing'])->toBe(2);
 });
 
+it('automatically retains only unchanged approved Stockholm pairs across successive deliveries', function () {
+    [$service, $import, $user] = stockholmTransition(
+        [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', '1')],
+        [stockholmRule(11, 'A', '2'), stockholmRule(12, 'A', '2')],
+    );
+    $review = $service->review($import);
+    $group = $review['identity_groups'][0];
+    $service->resolveGroup($import, $user, $group['key'], null, 'Keep both bays', $review['token']);
+    $service->decide($import, $user, 'publish', null, $service->review($import->refresh())['token']);
+
+    $deliver = function (int $fid) use ($service, $user) {
+        $this->travel(5)->minutes();
+        $records = [stockholmRule($fid, 'A', '2'), stockholmRule($fid + 1, 'A', '2')];
+
+        return $service->intake(json_encode([
+            ...identityMunicipalDelivery($records), 'dataset' => 'se-stockholm', 'selection' => 'prorelsehindrad-all',
+        ], JSON_THROW_ON_ERROR), $user, automatic: true);
+    };
+
+    $ids = $group['continuity']['facility_ids'];
+    $previous = $import->id;
+    foreach ([21, 31] as $fid) {
+        $next = $deliver($fid)->refresh();
+        expect($next->publication_method)->toBe('automatic');
+        expect(ParkingMunicipal::where('published_import_id', $next->id)->orderBy('id')->pluck('id')->all())->toBe($ids);
+        foreach ($next->identity_resolution as $identity) {
+            expect($identity['facility_id'])->toBeNull();
+            expect($identity['decision'])->toMatchArray([
+                'facility_ids' => $ids, 'approved_import_id' => $import->id, 'previous_import_id' => $previous,
+                'actor_id' => $user->id, 'reason' => 'Keep both bays',
+            ]);
+        }
+        $previous = $next->id;
+    }
+
+    Favorite::factory()->for($user)->create(['favoritable_type' => (new ParkingMunicipal)->getMorphClass(), 'favoritable_id' => $ids[0]]);
+    $protected = $deliver(41);
+    expect($protected->state)->toBe('pending');
+    expect($protected->publication_checks['counts']['conflict'])->toBe(2);
+});
+
 it('refuses Stockholm pair preservation for unequal claims or protected UUIDs', function (string $case) {
     [$service, $import, $user] = stockholmTransition(
         [stockholmRule(1, 'A', '1'), stockholmRule(2, 'A', $case === 'old rate' ? '4' : '1')],

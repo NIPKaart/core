@@ -31,8 +31,10 @@ class DatasetPublicationPolicy
         if (! $previous || ! $source->last_published_retrieved_at) {
             $reasons[] = 'first_publication';
         }
-        $hasGroupDecision = collect($review['identities'] ?? [])->contains('method', 'regulation_group');
-        if ($review['blockers'] !== [] || $import->isSuperseded() || $hasGroupDecision) {
+        $hasManualGroupDecision = collect($review['identities'] ?? [])->contains(
+            fn (array $identity): bool => $identity['method'] === 'regulation_group' && ! isset($identity['decision']['approved_import_id'])
+        );
+        if ($review['blockers'] !== [] || $import->isSuperseded() || $hasManualGroupDecision) {
             $reasons[] = 'review_blocked';
         }
         if ($review['derivations'] > 0) {
