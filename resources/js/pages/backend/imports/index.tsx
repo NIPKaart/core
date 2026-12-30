@@ -19,8 +19,9 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { FileUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useImportSearch } from './import-search';
-import { SourceType, type SourceRow } from './source-status';
-import SourceTable, { type SourceFilters, type SourceSummary } from './source-table';
+import type { SourceFilters, Sources } from './source-filter';
+import { SourceType } from './source-status';
+import SourceTable, { type SourceSummary } from './source-table';
 
 export type Dataset = {
     id: number;
@@ -45,7 +46,7 @@ export type Import = {
 
 type Props = {
     datasets: Pick<Dataset, 'id' | 'name'>[];
-    sources: PaginatedResponse<SourceRow>;
+    sources: Sources;
     summary: SourceSummary;
     countries: string[];
     imports: PaginatedResponse<Import>;

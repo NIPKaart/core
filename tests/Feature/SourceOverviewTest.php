@@ -45,42 +45,48 @@ it('puts sources that need an administrator first and counts every status', func
         ->where('summary.processing', false)->where('countries', ['NL']));
 });
 
-it('filters sources by search, status, type and country', function (array $query, array $names) {
-    $this->freezeTime();
+it('opens the unfiltered sources tab for empty filter parameters', function () {
     overviewSources();
 
-    $this->actingAs($this->admin)->get(route('app.imports.index', $query))->assertInertia(fn (Assert $page) => $page
-        ->where('sources.data', fn ($rows) => collect($rows)->pluck('name')->all() === $names)
+    $this->actingAs($this->admin)->get('/admin/imports?country=&search=&status=&type=')
+        ->assertInertia(fn (Assert $page) => $page->component('backend/imports/index')
+            ->where('filters.tab', 'sources')->where('filters.country', null)
+            ->where('filters.search', '')->where('filters.status', 'all')->where('filters.type', 'all')
+            ->has('sources.data', 4));
+});
+
+it('keeps all sources available for local filtering when opening a filtered link', function () {
+    overviewSources();
+
+    $this->actingAs($this->admin)->get(route('app.imports.index', [
+        'search' => 'garages', 'status' => 'attention', 'type' => 'offstreet', 'country' => 'be',
+    ]))->assertInertia(fn (Assert $page) => $page
+        ->has('sources.data', 4)->where('sources.attention', SourceOverview::ATTENTION)
+        ->where('filters.search', 'garages')->where('filters.status', 'attention')
+        ->where('filters.type', 'offstreet')->where('filters.country', 'BE')
         ->where('summary.total', 4));
-})->with([
-    'search by name' => [['search' => 'garages'], ['C Garages']],
-    'search by municipality code' => [['search' => 'gm0363', 'status' => 'published'], ['A Published']],
-    'attention' => [['status' => 'attention'], ['C Garages', 'Z New']],
-    'single status' => [['status' => 'rejected'], ['B Rejected']],
-    'type' => [['type' => 'offstreet'], ['C Garages']],
-    'other country' => [['country' => 'be'], []],
-]);
+});
 
 it('marks intake problems and processing deliveries', function () {
     $source = overviewSources()['published'];
     DatasetDelivery::factory()->create(['dataset_source_id' => $source->id, 'state' => 'pending']);
 
     $this->actingAs($this->admin)->get(route('app.imports.index', ['status' => 'published']))->assertInertia(fn (Assert $page) => $page
-        ->where('sources.data.0.processing', true)->where('summary.processing', true));
+        ->where('sources.data.2.processing', true)->where('summary.processing', true));
 
     DatasetDelivery::factory()->create(['dataset_source_id' => $source->id, 'state' => 'rejected', 'error_code' => 'invalid_delivery']);
     $this->get(route('app.imports.index', ['status' => 'intake_problem']))->assertInertia(fn (Assert $page) => $page
-        ->where('sources.data.0.name', 'A Published')->where('summary.intake_problem', 1));
+        ->where('sources.data.2.name', 'A Published')->where('sources.data.2.status', 'intake_problem')->where('summary.intake_problem', 1));
 });
 
-it('pages the overview and clamps pages past the end', function () {
+it('sends sources beyond the first page and preserves the requested page', function () {
     $municipality = DatasetSource::factory()->create(['code' => 'source-0'])->municipality;
     DatasetSource::factory()->for($municipality)->count(26)->sequence(fn ($sequence) => ['code' => 'source-'.($sequence->index + 1)])->create();
 
     $this->actingAs($this->admin)->get(route('app.imports.index'))->assertInertia(fn (Assert $page) => $page
-        ->has('sources.data', 25)->where('sources.total', 27)->where('sources.last_page', 2));
+        ->has('sources.data', 27)->where('filters.page', 1));
     $this->get(route('app.imports.index', ['page' => 9]))->assertInertia(fn (Assert $page) => $page
-        ->has('sources.data', 2)->where('sources.current_page', 2));
+        ->has('sources.data', 27)->where('filters.page', 9));
 });
 
 it('rejects unknown overview filters', function (array $query) {
@@ -101,7 +107,7 @@ it('labels each delivery in the history with its source type', function () {
     DatasetImport::factory()->for($source)->create();
 
     $this->actingAs($this->admin)->get(route('app.imports.index', ['tab' => 'deliveries']))->assertInertia(fn (Assert $page) => $page
-        ->where('imports.data.0.dataset_source.target_type', 'offstreet'));
+        ->has('sources.data', 0)->where('imports.data.0.dataset_source.target_type', 'offstreet'));
 });
 
 it('asks for attention when a garage source stops sending live measurements, without hiding its places', function () {

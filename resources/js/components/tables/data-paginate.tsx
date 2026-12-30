@@ -4,16 +4,33 @@ import { router } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-type Props = {
-    pagination: PaginatedResponse;
-    preserveScroll?: boolean;
-};
+type Props =
+    | {
+          pagination: Pick<PaginatedResponse, 'current_page' | 'last_page' | 'from' | 'to' | 'total'>;
+          onPageChange: (page: number) => void;
+          preserveScroll?: never;
+      }
+    | {
+          onPageChange?: never;
+          pagination: PaginatedResponse;
+          preserveScroll?: boolean;
+      };
 
-export function DataTablePagination({ pagination, preserveScroll = true }: Props) {
+export function DataTablePagination({ pagination, preserveScroll = true, onPageChange }: Props) {
     const { t } = useTranslation('global/common');
-    const goTo = (url: string | null) => {
-        if (url) router.get(url, {}, { preserveScroll });
+    const { current_page: current, last_page: last } = pagination;
+    const goTo = (page: number, url?: string | null) => {
+        if (onPageChange) onPageChange(page);
+        else if (url) router.get(url, {}, { preserveScroll });
     };
+    const links = onPageChange
+        ? Array.from({ length: last }, (_, i) => i + 1)
+              .filter((page) => page === 1 || page === last || Math.abs(page - current) <= 2)
+              .flatMap((page, i, pages) => [
+                  ...(page - pages[i - 1] > 1 ? [{ label: '...', active: false, url: null }] : []),
+                  { label: String(page), active: page === current, url: null },
+              ])
+        : pagination.links;
 
     return (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -27,14 +44,14 @@ export function DataTablePagination({ pagination, preserveScroll = true }: Props
                     <Button
                         variant="outline"
                         size="icon"
-                        disabled={!pagination.prev_page_url}
-                        onClick={() => goTo(pagination.prev_page_url)}
+                        disabled={onPageChange ? current <= 1 : !pagination.prev_page_url}
+                        onClick={() => goTo(current - 1, onPageChange ? null : pagination.prev_page_url)}
                         aria-label={t('table.previous_page')}
                     >
                         <ChevronLeft className="size-4" />
                     </Button>
                     <div className="hidden flex-wrap items-center gap-1 sm:flex">
-                        {pagination.links
+                        {links
                             ?.filter((link) => /^\d+$/.test(link.label) || link.label === '...')
                             .map((link, index) =>
                                 link.label === '...' ? (
@@ -46,9 +63,9 @@ export function DataTablePagination({ pagination, preserveScroll = true }: Props
                                         key={index}
                                         variant={link.active ? 'outline' : 'ghost'}
                                         size="icon"
-                                        disabled={!link.url}
+                                        disabled={!onPageChange && !link.url}
                                         aria-current={link.active ? 'page' : undefined}
-                                        onClick={() => goTo(link.url)}
+                                        onClick={() => goTo(Number(link.label), link.url)}
                                     >
                                         {link.label}
                                     </Button>
@@ -61,8 +78,8 @@ export function DataTablePagination({ pagination, preserveScroll = true }: Props
                     <Button
                         variant="outline"
                         size="icon"
-                        disabled={!pagination.next_page_url}
-                        onClick={() => goTo(pagination.next_page_url)}
+                        disabled={onPageChange ? current >= last : !pagination.next_page_url}
+                        onClick={() => goTo(current + 1, onPageChange ? null : pagination.next_page_url)}
                         aria-label={t('table.next_page')}
                     >
                         <ChevronRight className="size-4" />

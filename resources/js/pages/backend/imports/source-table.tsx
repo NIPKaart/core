@@ -5,29 +5,21 @@ import { DataTable } from '@/components/tables/data-table';
 import type { DataTableFeatures } from '@/components/tables/features';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { PaginatedResponse } from '@/types';
-import { Link } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useImportSearch } from './import-search';
+import { sourcePage, type SourceFilters, type Sources } from './source-filter';
 import SourceSheet from './source-sheet';
 import { SOURCE_STATUSES, SourceStatus, SourceType, type SourceRow, type SourceStatusKey } from './source-status';
 
-export type SourceFilters = {
-    search: string;
-    status: 'all' | 'attention' | SourceStatusKey;
-    type: 'all' | 'municipal' | 'offstreet' | 'proposals';
-    country: string | null;
-    /** Opens this source's detail sheet, for links from notifications. */
-    source?: number | null;
-};
 export type SourceSummary = Record<SourceStatusKey, number> & { total: number; processing: boolean };
 
-type Props = { sources: PaginatedResponse<SourceRow>; summary: SourceSummary; countries: string[]; filters: SourceFilters };
+type Props = { sources: Sources; summary: SourceSummary; countries: string[]; filters: SourceFilters };
 
 /** Summary chips that filter the table; approval counts include sources awaiting re-approval. */
 const chips = [
@@ -38,16 +30,51 @@ const chips = [
     { status: 'live_stale', counts: ['live_stale'] },
 ] satisfies { status: SourceFilters['status']; counts: SourceStatusKey[] }[];
 
-export default function SourceTable({ sources, summary, countries, filters }: Props) {
+export default function SourceTable({ sources, summary, countries, filters: initial }: Props) {
     const { t, i18n } = useTranslation('backend/imports');
+    const [filters, setFilters] = useState(initial);
+    const { rows, pagination } = sourcePage(sources, filters);
     const [selectedId, setSelectedId] = useState<number | null>(filters.source ?? null);
     const selected = sources.data.find((source) => source.id === selectedId) ?? null;
     const filtered = filters.search !== '' || filters.status !== 'all' || filters.type !== 'all' || filters.country !== null;
-    const { field, visit } = useImportSearch(index.url(), 'search', filters.search, {
-        status: filters.status === 'all' ? null : filters.status,
-        type: filters.type === 'all' ? null : filters.type,
-        country: filters.country,
-    });
+    const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+    useEffect(() => {
+        const unsubscribe = router.on('before', (event) => {
+            if (!event.detail.visit.async) clearTimeout(timer.current);
+        });
+        return () => {
+            unsubscribe();
+            clearTimeout(timer.current);
+        };
+    }, []);
+
+    // Only URL synchronization waits for typing to settle.
+    function visit(changes: Partial<SourceFilters>) {
+        const next = { ...filters, source: null, page: 1, ...changes };
+        setFilters(next);
+        clearTimeout(timer.current);
+        const { search, status, type, country, page } = next;
+        const sync = () => {
+            const options = {
+                url: index.url({
+                    query: {
+                        search: search.trim() || undefined,
+                        status: status === 'all' ? undefined : status,
+                        type: type === 'all' ? undefined : type,
+                        country: country ?? undefined,
+                        page: page === 1 ? undefined : page,
+                    },
+                }),
+                props: (props: Record<string, unknown>) => ({ ...props, filters: next }),
+                preserveScroll: true,
+                preserveState: true,
+            };
+            if (changes.search !== undefined) router.replace(options);
+            else router.push(options);
+        };
+        if (changes.search !== undefined) timer.current = setTimeout(sync, 250);
+        else sync();
+    }
 
     const columns: ColumnDef<DataTableFeatures, SourceRow>[] = [
         {
@@ -145,7 +172,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                             key={chip.status}
                             type="button"
                             aria-pressed={active}
-                            onClick={() => visit({ status: active ? null : chip.status })}
+                            onClick={() => visit({ status: active ? 'all' : chip.status })}
                             className={cn(
                                 'flex min-h-11 flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring',
                                 active && 'border-primary bg-muted/60',
@@ -160,7 +187,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
             </div>
             <DataTable
                 columns={columns}
-                data={sources.data}
+                data={rows}
                 enableSorting={false}
                 onRowClick={(source) => setSelectedId(source.id)}
                 emptyState={
@@ -168,17 +195,31 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                         <p className="font-medium">{t(filtered ? 'sources_table.no_matches' : 'sources_table.empty')}</p>
                         <p className="text-sm text-muted-foreground">{t(filtered ? 'sources_table.no_matches_hint' : 'no_datasets')}</p>
                         {filtered && (
-                            <Button variant="outline" size="sm" asChild>
-                                <Link href={index()}>{t('clear_filters')}</Link>
+                            <Button variant="outline" size="sm" onClick={() => visit({ search: '', type: 'all', country: null, status: 'all' })}>
+                                {t('clear_filters')}
                             </Button>
                         )}
                     </div>
                 }
                 toolbar={
                     <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-                        {field(t('sources_table.search'), 'relative w-full lg:max-w-sm')}
+                        <div className="relative w-full lg:max-w-sm">
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                type="search"
+                                className="pl-9"
+                                maxLength={200}
+                                value={filters.search}
+                                placeholder={t('sources_table.search')}
+                                aria-label={t('sources_table.search')}
+                                onChange={(event) => visit({ search: event.target.value })}
+                            />
+                        </div>
                         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                            <Select value={filters.type} onValueChange={(type) => visit({ type: type === 'all' ? null : type })}>
+                            <Select value={filters.type} onValueChange={(type) => visit({ type: type as SourceFilters['type'] })}>
                                 <SelectTrigger aria-label={t('sources_table.type')} className="w-full sm:w-40">
                                     <SelectValue />
                                 </SelectTrigger>
@@ -207,7 +248,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                                     </SelectContent>
                                 </Select>
                             )}
-                            <Select value={filters.status} onValueChange={(status) => visit({ status: status === 'all' ? null : status })}>
+                            <Select value={filters.status} onValueChange={(status) => visit({ status: status as SourceFilters['status'] })}>
                                 <SelectTrigger aria-label={t('status')} className="w-full sm:w-52">
                                     <SelectValue />
                                 </SelectTrigger>
@@ -225,7 +266,7 @@ export default function SourceTable({ sources, summary, countries, filters }: Pr
                     </div>
                 }
             />
-            {sources.total > 0 && <DataTablePagination pagination={sources} preserveScroll />}
+            {pagination.total > 0 && <DataTablePagination pagination={pagination} onPageChange={(page) => visit({ page })} />}
             <SourceSheet source={selected} onClose={() => setSelectedId(null)} />
         </div>
     );
