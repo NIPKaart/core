@@ -55,6 +55,13 @@ final class StockholmContinuity
                 ];
             }
             $decision = $decisions['pair:'.$key] ?? null;
+            if ($decision === null && $prior && $group['continuity']
+                && MunicipalSnapshot::fingerprint($prior['incoming_source']) === MunicipalSnapshot::fingerprint($group['continuity']['incoming_source'])) {
+                $decision = [
+                    ...$prior, ...$group['continuity'],
+                    'approved_import_id' => $prior['approved_import_id'] ?? $prior['import_id'],
+                ];
+            }
             if (! $decision || ! $group['continuity'] || MunicipalSnapshot::fingerprint($group['continuity']) !== MunicipalSnapshot::fingerprint(Arr::only($decision, array_keys($group['continuity'])))) {
                 $open[] = $group;
 
