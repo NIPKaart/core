@@ -41,7 +41,14 @@ type Props = {
     dataset: Dataset;
     municipalityName: string;
     review: {
-        snapshot?: { token: string; new: string[]; hide: Record<string, string>; protected: string[]; reasons: string[] };
+        snapshot?: {
+            token: string;
+            new: string[];
+            hide: Record<string, string>;
+            protected: string[];
+            reasons: string[];
+            can_confirm_exception: boolean;
+        };
         observation_reference_required?: boolean;
         derivations: number;
         geometry_ids: string[];
@@ -90,7 +97,10 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
     const [decisionOpen, setDecisionOpen] = useState(false);
     const [confirmedSnapshot, setConfirmedSnapshot] = useState<string | null>(null);
     const snapshot = review.snapshot;
-    const useSnapshot = !!snapshot && snapshot.token === confirmedSnapshot && snapshot.reasons.length === 0;
+    const canConfirm = snapshot && (snapshot.reasons.length === 0 || snapshot.can_confirm_exception);
+    const useSnapshot = canConfirm && snapshot.token === confirmedSnapshot;
+    const confirmException = useSnapshot && snapshot.can_confirm_exception;
+    const reasonLabel = confirmException ? t('snapshot.reason') : t('reason');
     const hide = Object.values(snapshot?.hide ?? {});
     const [showComparisonMap, setShowComparisonMap] = useState(false);
     const [geometryReviewedForToken, setGeometryReviewedForToken] = useState<string | null>(null);
@@ -384,18 +394,21 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                                     )
                                                                 );
                                                             })}
-                                                            {snapshot.reasons.length ? (
+                                                            {snapshot.reasons.length > 0 && (
                                                                 <ul className="list-inside list-disc">
                                                                     {snapshot.reasons.map((reason) => (
                                                                         <li key={reason}>
-                                                                            {t(
-                                                                                `automatic.reasons.${reason}` as 'automatic.reasons.first_publication',
-                                                                                { defaultValue: t('automatic.review_required') },
-                                                                            )}
+                                                                            {reason === 'persistent_missing'
+                                                                                ? t('snapshot.persistent_missing')
+                                                                                : t(
+                                                                                      `automatic.reasons.${reason}` as 'automatic.reasons.first_publication',
+                                                                                      { defaultValue: t('automatic.review_required') },
+                                                                                  )}
                                                                         </li>
                                                                     ))}
                                                                 </ul>
-                                                            ) : (
+                                                            )}
+                                                            {canConfirm && (
                                                                 <Label className="flex items-start gap-3 pt-2 leading-relaxed">
                                                                     <Checkbox
                                                                         checked={useSnapshot}
@@ -403,22 +416,25 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                                             setConfirmedSnapshot(checked === true ? snapshot.token : null)
                                                                         }
                                                                     />
-                                                                    {t('snapshot.confirm')}
+                                                                    {snapshot.can_confirm_exception ? t('snapshot.exception') : t('snapshot.confirm')}
                                                                 </Label>
                                                             )}
                                                             {useSnapshot && <input type="hidden" name="snapshot_token" value={snapshot.token} />}
                                                         </section>
                                                     )}
                                                     <div className="space-y-2">
-                                                        <Label htmlFor="reason">{t('reason')}</Label>
+                                                        <Label htmlFor="reason">{reasonLabel}</Label>
                                                         <Textarea
                                                             className="mt-3"
-                                                            aria-label={t('reason')}
+                                                            aria-label={reasonLabel}
                                                             id="reason"
                                                             name="reason"
                                                             maxLength={2000}
                                                             rows={3}
-                                                            placeholder={t('reason_placeholder')}
+                                                            placeholder={
+                                                                confirmException ? t('snapshot.reason_placeholder') : t('reason_placeholder')
+                                                            }
+                                                            aria-required={!!confirmException}
                                                             aria-invalid={!!errors.reason}
                                                             aria-describedby={errors.reason ? 'reason-error' : undefined}
                                                         />
@@ -454,7 +470,13 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                         <Button
                                                             type="submit"
                                                             name="decision"
-                                                            value={useSnapshot ? 'publish_snapshot' : 'publish'}
+                                                            value={
+                                                                confirmException
+                                                                    ? 'publish_snapshot_exception'
+                                                                    : useSnapshot
+                                                                      ? 'publish_snapshot'
+                                                                      : 'publish'
+                                                            }
                                                             disabled={
                                                                 processing ||
                                                                 (!useSnapshot && review.blockers.length > 0) ||
@@ -462,7 +484,13 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                                     (!allGeometryChecked || geometryReviewedForToken !== review.token))
                                                             }
                                                         >
-                                                            {processing ? t('saving') : useSnapshot ? t('snapshot.publish') : t('publish')}
+                                                            {processing
+                                                                ? t('saving')
+                                                                : confirmException
+                                                                  ? t('snapshot.publish_exception')
+                                                                  : useSnapshot
+                                                                    ? t('snapshot.publish')
+                                                                    : t('publish')}
                                                         </Button>
                                                         <Button type="submit" name="decision" value="reject" variant="outline" disabled={processing}>
                                                             {t('reject')}

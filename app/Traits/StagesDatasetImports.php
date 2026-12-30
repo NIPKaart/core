@@ -77,7 +77,8 @@ trait StagesDatasetImports
             if ($import->isSuperseded()) {
                 throw ValidationException::withMessages(['decision' => 'Deze levering is vervangen door een nieuwere levering.']);
             }
-            $snapshot = $decision === 'publish_snapshot' && $this instanceof MunicipalImportService;
+            $exception = $decision === 'publish_snapshot_exception';
+            $snapshot = ($decision === 'publish_snapshot' || $exception) && $this instanceof MunicipalImportService;
             if ($decision === 'publish' || $snapshot) {
                 if (! $source->isApproved()) {
                     throw ValidationException::withMessages(['decision' => 'Keur de bron eerst goed.']);
@@ -85,9 +86,14 @@ trait StagesDatasetImports
                 $review = $snapshot ? $this->review($import, true, preview: true) : $this->review($import, true);
                 if ($snapshot) {
                     $plan = $review['snapshot'] ?? null;
-                    if (! $plan || $plan['reasons'] !== [] || ! hash_equals($plan['token'], $reviewToken)) {
+                    if (! $plan || ! hash_equals($plan['token'], $reviewToken)
+                        || ($exception ? ! $plan['can_confirm_exception'] : $plan['reasons'] !== [])) {
                         throw ValidationException::withMessages(['decision' => 'Controleer de volledige levering en de uitzonderingen opnieuw.']);
                     }
+                    if ($exception && trim((string) $reason) === '') {
+                        throw ValidationException::withMessages(['reason' => 'Motiveer waarom je deze waarschuwingen accepteert.']);
+                    }
+                    $plan['exception_confirmed'] = $exception;
                 } elseif ($review['blockers'] || ! hash_equals($review['token'], $reviewToken)) {
                     throw ValidationException::withMessages(['decision' => $review['blockers'] ?: ['De gegevens zijn veranderd. Bekijk de verschillen opnieuw.']]);
                 }
