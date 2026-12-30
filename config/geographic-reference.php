@@ -26,6 +26,7 @@ return [
         'BE' => [
             'name' => 'Belgium',
             'subdivisions' => [
+                'BE-BRU' => 'Brussels-Capital Region',
                 'BE-WNA' => 'Namur',
             ],
         ],
