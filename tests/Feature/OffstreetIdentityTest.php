@@ -321,7 +321,7 @@ it('keeps neighboring facilities with identical names separate through rotating 
     $first->forceFill(['longitude' => 4.9, 'latitude' => 52.4, 'visibility' => false])->save();
     $this->travel(5)->minutes();
     $import = identityCatalog([
-        identityRecord('201', point: [4.880002, 52.360004]), identityRecord('200'),
+        identityRecord('201', point: [4.880002, 52.360004]), identityRecord('200', point: [4.8800000000005, 52.359999999982]),
     ], $user);
     $service = app(OffstreetImportService::class);
     $review = $service->review($import);
@@ -349,6 +349,7 @@ it('does not infer a unique offstreet identity from identical geometry when sour
     expect(fn () => identityPublish($import, $user))->toThrow(ValidationException::class);
     expect($import->fresh()->state)->toBe('pending');
 })->with([
+    'distinct nearby points' => [[identityRecord('100'), identityRecord('101', point: [4.880002, 52.360004])], identityRecord('200', point: [4.88, 52.36000001])],
     'duplicate original claims' => [[identityRecord('100'), identityRecord('101')], identityRecord('200')],
     'different name' => [[identityRecord('100')], identityRecord('200', 'Different garage')],
     'different type' => [[identityRecord('100')], [...identityRecord('200'), 'facility_type' => 'parking_lot']],
