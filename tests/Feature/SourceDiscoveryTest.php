@@ -635,9 +635,9 @@ it('preserves German municipal points through approval, publication and repeated
     $repeated = ParkingMunicipal::all()->keyBy('external_id');
     expect($repeated->map->id->all())->toEqual($identities);
 
-    if ($dataset === 'de-gelsenkirchen') {
-        expect($repeated->whereNull('number'))->toHaveCount(219);
-        expect($repeated['behindertenparkplatz.126696']->source_record['access_category'])->toBe('unknown');
+    if ($dataset === 'de-gelsenkirchen-public') {
+        expect($repeated->whereNull('number'))->toHaveCount(218);
+        expect($repeated->has('behindertenparkplatz.126696'))->toBeFalse();
     }
 
     if ($dataset === 'de-bielefeld') {
@@ -654,6 +654,6 @@ it('preserves German municipal points through approval, publication and repeated
     ] : []),
     'Köln' => ['de-koeln', 'general-disabled-all', '05315000', fn () => getenv('KOELN_ACCEPTANCE_FILE') ? file_get_contents(getenv('KOELN_ACCEPTANCE_FILE')) : koelnDiscoveryDelivery()],
     'Dortmund' => ['de-dortmund', 'oeffentlich-all', '05913000', fn () => getenv('DORTMUND_ACCEPTANCE_FILE') ? file_get_contents(getenv('DORTMUND_ACCEPTANCE_FILE')) : dortmundDiscoveryDelivery()],
-    'Gelsenkirchen' => ['de-gelsenkirchen', 'behindertenparkplatz-all', '05513000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/gelsenkirchen.json'))],
+    'Gelsenkirchen' => ['de-gelsenkirchen-public', 'reviewed-public', '05513000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/gelsenkirchen.json'))],
     'Bielefeld' => ['de-bielefeld', 'parken-schwerbehinderte-p-all', '05711000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/bielefeld.json'))],
 ]);
