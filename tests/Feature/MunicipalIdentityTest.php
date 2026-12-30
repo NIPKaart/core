@@ -887,3 +887,72 @@ it('keeps explicit links when using the complete selection for other uncertain r
     expect($import->refresh()->identity_resolution[0])->toMatchArray(['method' => 'manual', 'facility_id' => $id])
         ->and(ParkingMunicipal::findOrFail($id)->visibility)->toBeTrue();
 });
+
+it('requires a separate motivated snapshot exception for growth and missing records and audits it', function () {
+    config(['dataset-deliveries.automatic_publication.limits.growth_minimum' => 1]);
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('a'), identityMunicipalRecord('b', 4.901), identityMunicipalRecord('c', 4.902)],
+        [identityMunicipalRecord('next', 4.90006)],
+    );
+    $review = $service->review($import, preview: true);
+    $plan = $review['snapshot'];
+    expect($plan['can_confirm_exception'])->toBeTrue()
+        ->and($plan['reasons'])->toBe(['many_missing', 'rapid_growth'])
+        ->and($plan['new'])->toBe(['next']);
+    $url = route('app.imports.update', $import);
+    $data = ['decision' => 'publish_snapshot_exception', 'review_token' => $review['token'], 'snapshot_token' => $plan['token']];
+    $this->actingAs($user)->patch($url, $data + ['reason' => '   '])->assertSessionHasErrors('reason');
+    $data['reason'] = 'Complete survey verified';
+    $this->patch($url, ['decision' => 'publish_snapshot'] + $data)->assertSessionHasErrors('decision');
+    $this->patch($url, ['snapshot_token' => $review['token']] + $data)->assertSessionHasErrors('decision');
+    expect($import->refresh()->state)->toBe('pending')->and(ParkingMunicipal::where('visibility', true)->count())->toBe(3);
+    $this->patch($url, $data)->assertSessionHasNoErrors()->assertRedirect(route('app.imports.index'));
+    expect($import->refresh()->publication_checks['snapshot'])->toMatchArray($plan + ['exception_confirmed' => true])
+        ->and($import->review_reason)->toBe($data['reason'])
+        ->and($import->reviewed_by)->toBe($user->id)
+        ->and($import->reviewed_at)->not->toBeNull()
+        ->and($import->publication_method)->toBe('manual')
+        ->and($import->identity_resolution[0]['method'])->toBe('new')
+        ->and(ParkingMunicipal::where('visibility', false)->count())->toBe(3)
+        ->and(ParkingMunicipal::where('visibility', true)->sole()->external_id)->toBe('next');
+});
+
+it('blocks a snapshot exception when a favorite appears or the delivery becomes stale', function (string $change) {
+    config(['dataset-deliveries.automatic_publication.limits.missing_minimum' => 1]);
+    [$service, $import, $user] = reviewMunicipalTransition([identityMunicipalRecord('old')], [identityMunicipalRecord('next', 4.90006)]);
+    $old = ParkingMunicipal::sole();
+    $plan = $service->review($import, preview: true)['snapshot'];
+    expect($plan['can_confirm_exception'])->toBeTrue();
+    if ($change === 'favorite') {
+        Favorite::factory()->for($user)->create(['favoritable_type' => $old->getMorphClass(), 'favoritable_id' => $old->id]);
+    } else {
+        $this->travel(10)->days();
+    }
+    $fresh = $service->review($import, preview: true)['snapshot'];
+    expect($fresh['can_confirm_exception'])->toBeFalse()->and($fresh['reasons'])->toContain('many_missing');
+    foreach ([$plan, $fresh] as $attempt) {
+        expect(fn () => $service->decide($import, $user, 'publish_snapshot_exception', 'Verified', $attempt['token']))->toThrow(ValidationException::class);
+    }
+    expect($old->refresh()->visibility)->toBeTrue()->and($import->refresh()->state)->toBe('pending');
+})->with(['favorite', 'stale']);
+
+it('still requires geometry confirmation for a persistent missing snapshot exception', function () {
+    [$service, $first, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('a'), identityMunicipalRecord('b', 4.902)],
+        [identityMunicipalRecord('a'), identityMunicipalRecord('b', 4.902)],
+    );
+    $service->decide($first, $user, 'publish', null, $service->review($first)['token']);
+    $this->travel(1)->days();
+    $service->intake(json_encode(identityMunicipalDelivery([identityMunicipalRecord('a')]), JSON_THROW_ON_ERROR), $user, true);
+    $this->travel(1)->days();
+    $service->intake(json_encode(identityMunicipalDelivery([identityMunicipalRecord('a')]), JSON_THROW_ON_ERROR), $user, true);
+    $this->travel(7)->days();
+    $polygon = identityPolygon('new');
+    $polygon['geometry']['coordinates'][0] = [[4.91, 52.3], [4.911, 52.301], [4.911, 52.3], [4.91, 52.301], [4.91, 52.3]];
+    $import = $service->intake(json_encode(identityMunicipalDelivery([$polygon]), JSON_THROW_ON_ERROR), $user);
+    $plan = $service->review($import, preview: true)['snapshot'];
+    expect($plan['reasons'])->toBe(['persistent_missing'])->and($plan['can_confirm_exception'])->toBeTrue();
+    expect(fn () => $service->decide($import, $user, 'publish_snapshot_exception', 'Checked', $plan['token']))->toThrow(ValidationException::class);
+    $service->decide($import, $user, 'publish_snapshot_exception', 'Checked', $plan['token'], true);
+    expect($import->refresh()->state)->toBe('published');
+});

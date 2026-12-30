@@ -770,3 +770,23 @@ test('preserving a pair submits a reason and group key without individual target
     find(tree(), (node) => node.props?.['aria-pressed'] === true).props.onClick();
     assert.equal(mode(), 'resolve_group');
 });
+
+test('snapshot exceptions require an explicit choice tied to the current preview', () => {
+    const page = reviewPage();
+    const snapshot = { new: ['a'], hide: { old: 'b' }, protected: [], reasons: ['many_missing'], token: 'preview', can_confirm_exception: true };
+    Object.assign(page.props.review, { snapshot, blockers: ['Unresolved identity'], derivations: 0, geometry_ids: [] });
+    const exception = () => find(page.decision(), (node) => node.props?.value === 'publish_snapshot_exception');
+    const checkbox = () => find(page.decision(), (node) => node.type === 'Checkbox');
+    assert.equal(exception(), null);
+    checkbox().props.onCheckedChange(true);
+    assert.equal(exception().props.disabled, false);
+    assert.equal(find(page.decision(), (node) => node.props?.name === 'snapshot_token').props.value, 'preview');
+    assert.equal(find(page.decision(), (node) => node.props?.name === 'reason').props['aria-required'], true);
+    snapshot.token = 'revised';
+    assert.equal(exception(), null);
+    assert.equal(checkbox().props.checked, false);
+    snapshot.can_confirm_exception = false;
+    snapshot.reasons.push('review_blocked');
+    assert.equal(checkbox(), null);
+    assert.equal(find(page.decision(), (node) => node.props?.value === 'publish').props.disabled, true);
+});

@@ -15,6 +15,11 @@
     "restrictions": "Algemeen gehandicaptenparkeren betekent niet onbeperkt of momenteel beschikbaar. Controleer alle tijden, uitzonderingen en opmerkingen in de brongegevens.",
     "missing_note": "Standaard blijven ontbrekende locaties zichtbaar. Alleen bij de afzonderlijke keuze voor de volledige levering worden de getoonde ontbrekende locaties verborgen.",
     "snapshot": {
+        "exception": "Ik heb de volledigheid en de genoemde waarschuwingen gecontroleerd. Ik accepteer voor deze levering de nieuwe UUID’s en het verbergen van de getoonde locaties.",
+        "reason": "Motivering van de uitzondering (verplicht)",
+        "reason_placeholder": "Leg uit waarom deze levering volledig is en de wijzigingen verantwoord zijn.",
+        "publish_exception": "Uitzondering bevestigen en publiceren",
+        "persistent_missing": "Locaties ontbreken al langere tijd. Controleer of ze van de kaart mogen verdwijnen.",
         "title": "Volledige levering gebruiken",
         "summary": "Van de onzekere locaties worden er {{extra}} als nieuw opgenomen. In totaal komen er {{total}} locaties bij en verdwijnen er {{hidden}} van de kaart. UUID’s en historie blijven bewaard.",
         "new": "Als nieuw behandelen",

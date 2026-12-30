@@ -15,6 +15,11 @@
     "restrictions": "General accessible parking does not mean unrestricted or currently available parking. Review all times, exceptions and notes in the source data.",
     "missing_note": "Missing locations remain visible by default. Only the complete delivery option hides the listed missing locations.",
     "snapshot": {
+        "exception": "I have checked the completeness of this delivery and reviewed the warnings. I accept the new UUIDs and the removal of the listed locations from the map for this delivery.",
+        "reason": "Reason for the exception (required)",
+        "reason_placeholder": "Explain why this delivery is complete and the changes are justified.",
+        "publish_exception": "Confirm exception and publish",
+        "persistent_missing": "Some locations have been missing for an extended period. Check whether they can be hidden from the map.",
         "title": "Use the complete delivery",
         "summary": "Treat {{extra}} uncertain locations as new. In total, {{total}} locations will be added and {{hidden}} hidden from the map. UUIDs and history are retained.",
         "new": "Treat as new",

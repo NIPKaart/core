@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 final class MunicipalSnapshotPlan
 {
+    private const array CONFIRMABLE = ['many_missing', 'rapid_growth', 'persistent_missing'];
+
     /** @param list<string> $ids
      * @return list<string>
      */
@@ -32,7 +34,7 @@ final class MunicipalSnapshotPlan
      *
      * @param  array<string,mixed>  $review
      * @param  Collection<string,ParkingMunicipal>  $spaces
-     * @return array{new:list<string>,hide:array<string,string>,protected:list<string>,reasons:list<string>,token:string}
+     * @return array{new:list<string>,hide:array<string,string>,protected:list<string>,reasons:list<string>,can_confirm_exception:bool,token:string}
      */
     public static function preview(DatasetImport $import, array $review, Collection $spaces, DatasetPublicationPolicy $policy): array
     {
@@ -81,6 +83,8 @@ final class MunicipalSnapshotPlan
         $checks = $policy->assess($import, $import->datasetSource, $review);
         $reasons = array_values(array_diff($checks['reasons'], ['geometry_review']));
         $plan = ['new' => $new, 'hide' => $hide, 'protected' => $exceptions, 'reasons' => $reasons];
+
+        $plan['can_confirm_exception'] = $reasons !== [] && array_diff($reasons, self::CONFIRMABLE) === [];
 
         return [...$plan, 'token' => MunicipalSnapshot::fingerprint([$review['token'], $plan])];
     }
