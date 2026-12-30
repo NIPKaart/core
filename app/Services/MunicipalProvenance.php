@@ -39,9 +39,12 @@ class MunicipalProvenance
             $import = null;
         }
         $config = $import?->dataset_config ?? [];
-        $restriction = ($config['code'] ?? null) === 'de-bielefeld'
-            ? ($space->source_record['source_attributes']['zeitlbeg'] ?? null)
-            : null;
+        $attributes = $space->source_record['source_attributes'] ?? [];
+        $restriction = match ($config['code'] ?? null) {
+            'de-bielefeld' => $attributes['zeitlbeg'] ?? null,
+            'de-duesseldorf' => $attributes['zeitbegrenzung'] ?? null,
+            default => null,
+        };
 
         return [
             ...(is_string($restriction) && filled($restriction) ? ['time_restriction' => $restriction] : []),

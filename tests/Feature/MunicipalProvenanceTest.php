@@ -30,6 +30,20 @@ it('exposes only reviewed provenance and keeps an old source date distinct from 
     expect($response->json('provenance'))->not->toHaveKey('delivery_status');
 });
 
+it('shows only the published Düsseldorf time restriction verbatim', function () {
+    $source = DatasetSource::factory()->create(['code' => 'de-duesseldorf']);
+    $import = DatasetImport::factory()->for($source)->create(['state' => 'published', 'reviewed_at' => now()]);
+    $restriction = 'Mo.-Do. 7:00-19:00; Fr. 7:00-14:00';
+    $space = ParkingMunicipal::factory()->create([
+        'visibility' => true, 'dataset_source_id' => $source->id, 'published_import_id' => $import->id,
+        'source_record' => ['source_attributes' => ['zeitbegrenzung' => $restriction, 'beschreibung' => 'DO NOT EXPOSE']],
+    ]);
+
+    $this->getJson('/map/parking-municipal/'.$space->id)->assertOk()
+        ->assertJsonPath('provenance.time_restriction', $restriction)
+        ->assertDontSee('DO NOT EXPOSE');
+});
+
 it('does not invent provenance for legacy or unpublished records', function (?string $state) {
     $source = DatasetSource::factory()->create();
     $import = $state ? DatasetImport::factory()->for($source)->create(['state' => $state]) : null;
