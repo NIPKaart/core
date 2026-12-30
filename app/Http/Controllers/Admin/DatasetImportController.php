@@ -116,7 +116,10 @@ class DatasetImportController extends Controller
     public function show(Request $request, DatasetImport $datasetImport, DatasetImports $imports, MunicipalProvenance $provenance, AerialImagery $imagery): Response
     {
         Gate::authorize('view', $datasetImport);
-        $review = $imports->forSource($datasetImport->datasetSource)->review($datasetImport);
+        $service = $imports->forSource($datasetImport->datasetSource);
+        $review = $service instanceof MunicipalImportService
+            ? $service->review($datasetImport, preview: true)
+            : $service->review($datasetImport);
         $request->validate([
             'q' => ['nullable', 'string', 'max:200'],
             'filter' => ['nullable', 'in:all,changes,geometry,identity,new,changed,unchanged,missing,conflict'],
@@ -203,7 +206,7 @@ class DatasetImportController extends Controller
     {
         Gate::authorize('update', $datasetImport);
         $data = $request->validate([
-            'decision' => ['required', 'in:publish,reject,resolve_identity,confirm_suggestions,resolve_group,preserve_group'], 'reason' => ['nullable', 'string', 'max:2000'],
+            'decision' => ['required', 'in:publish,publish_snapshot,reject,resolve_identity,confirm_suggestions,resolve_group,preserve_group'], 'reason' => ['nullable', 'string', 'max:2000'],
             'review_token' => ['required', 'string', 'size:64'],
             'group_key' => ['required_if:decision,resolve_group,preserve_group', 'string', 'size:64'],
             'group_targets' => ['prohibited_if:decision,preserve_group', 'required_if:decision,resolve_group', 'array', 'list', 'min:2', 'max:100'],
@@ -213,6 +216,7 @@ class DatasetImportController extends Controller
             'external_id' => ['required_if:decision,resolve_identity', 'string', 'max:255'],
             'facility_id' => ['nullable', 'string', 'max:255'],
             'geometry_reviewed' => ['sometimes', 'boolean'],
+            'snapshot_token' => ['required_if:decision,publish_snapshot', 'string', 'size:64'],
         ]);
         if (in_array($data['decision'], ['resolve_identity', 'confirm_suggestions', 'resolve_group', 'preserve_group'], true)) {
             if (trim($data['reason'] ?? '') === '') {
@@ -234,9 +238,9 @@ class DatasetImportController extends Controller
 
             return back();
         }
-        $imports->forSource($datasetImport->datasetSource)->decide($datasetImport, $request->user(), $data['decision'], $data['reason'] ?? null, $data['review_token'], (bool) ($data['geometry_reviewed'] ?? false));
+        $imports->forSource($datasetImport->datasetSource)->decide($datasetImport, $request->user(), $data['decision'], $data['reason'] ?? null, $data['decision'] === 'publish_snapshot' ? $data['snapshot_token'] : $data['review_token'], (bool) ($data['geometry_reviewed'] ?? false));
 
-        return $data['decision'] === 'publish'
+        return in_array($data['decision'], ['publish', 'publish_snapshot'], true)
             ? to_route('app.imports.index')
             : to_route('app.imports.show', $datasetImport);
     }

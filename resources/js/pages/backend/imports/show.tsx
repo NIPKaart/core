@@ -41,6 +41,7 @@ type Props = {
     dataset: Dataset;
     municipalityName: string;
     review: {
+        snapshot?: { token: string; new: string[]; hide: Record<string, string>; protected: string[]; reasons: string[] };
         observation_reference_required?: boolean;
         derivations: number;
         geometry_ids: string[];
@@ -87,6 +88,10 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
     };
     const [loadingReview, setLoadingReview] = useState(false);
     const [decisionOpen, setDecisionOpen] = useState(false);
+    const [confirmedSnapshot, setConfirmedSnapshot] = useState<string | null>(null);
+    const snapshot = review.snapshot;
+    const useSnapshot = !!snapshot && snapshot.token === confirmedSnapshot && snapshot.reasons.length === 0;
+    const hide = Object.values(snapshot?.hide ?? {});
     const [showComparisonMap, setShowComparisonMap] = useState(false);
     const [geometryReviewedForToken, setGeometryReviewedForToken] = useState<string | null>(null);
     const [selectedRecord, setSelectedRecord] = useState<Row | null>(null);
@@ -297,7 +302,13 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                 </span>
                             )}
                             {delivery.state === 'pending' && !delivery.superseded && (
-                                <Dialog open={decisionOpen} onOpenChange={setDecisionOpen}>
+                                <Dialog
+                                    open={decisionOpen}
+                                    onOpenChange={(open) => {
+                                        setDecisionOpen(open);
+                                        if (!open) setConfirmedSnapshot(null);
+                                    }}
+                                >
                                     <DialogTrigger asChild>
                                         <Button variant={review.blockers.length || remainingGeometry > 0 ? 'outline' : 'default'}>
                                             {t('make_decision')}
@@ -324,7 +335,7 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                 </div>
                                             </details>
                                         </div>
-                                        {delivery.state === 'pending' && review.blockers.length > 0 && (
+                                        {!useSnapshot && delivery.state === 'pending' && review.blockers.length > 0 && (
                                             <ul
                                                 role="alert"
                                                 className="mb-4 space-y-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive dark:text-red-300"
@@ -339,12 +350,65 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                             key={review.token}
                                             {...update.form(delivery.id)}
                                             options={{ preserveScroll: 'errors' }}
-                                            onSuccess={() => setDecisionOpen(false)}
+                                            onSuccess={() => {
+                                                setDecisionOpen(false);
+                                                setConfirmedSnapshot(null);
+                                            }}
                                             className="flex max-w-2xl flex-col gap-4"
                                         >
                                             {({ errors, processing }) => (
                                                 <>
                                                     <input type="hidden" name="review_token" value={review.token} />
+                                                    {snapshot && (snapshot.new.length > 0 || hide.length > 0 || snapshot.protected.length > 0) && (
+                                                        <section className="space-y-2 rounded-lg border p-4 text-sm">
+                                                            <h3 className="font-semibold">{t('snapshot.title')}</h3>
+                                                            <p>
+                                                                {t('snapshot.summary', {
+                                                                    extra: snapshot.new.length,
+                                                                    total: review.counts.new + snapshot.new.length,
+                                                                    hidden: hide.length,
+                                                                })}
+                                                            </p>
+                                                            {(['new', 'hide', 'protected'] as const).map((field) => {
+                                                                const ids = field === 'hide' ? hide : snapshot[field];
+                                                                return (
+                                                                    ids.length > 0 && (
+                                                                        <details key={field}>
+                                                                            <summary className="cursor-pointer">
+                                                                                {t(`snapshot.${field}`)} ({ids.length})
+                                                                            </summary>
+                                                                            <p className="max-h-32 overflow-auto break-all text-muted-foreground">
+                                                                                {ids.join(', ')}
+                                                                            </p>
+                                                                        </details>
+                                                                    )
+                                                                );
+                                                            })}
+                                                            {snapshot.reasons.length ? (
+                                                                <ul className="list-inside list-disc">
+                                                                    {snapshot.reasons.map((reason) => (
+                                                                        <li key={reason}>
+                                                                            {t(
+                                                                                `automatic.reasons.${reason}` as 'automatic.reasons.first_publication',
+                                                                                { defaultValue: t('automatic.review_required') },
+                                                                            )}
+                                                                        </li>
+                                                                    ))}
+                                                                </ul>
+                                                            ) : (
+                                                                <Label className="flex items-start gap-3 pt-2 leading-relaxed">
+                                                                    <Checkbox
+                                                                        checked={useSnapshot}
+                                                                        onCheckedChange={(checked) =>
+                                                                            setConfirmedSnapshot(checked === true ? snapshot.token : null)
+                                                                        }
+                                                                    />
+                                                                    {t('snapshot.confirm')}
+                                                                </Label>
+                                                            )}
+                                                            {useSnapshot && <input type="hidden" name="snapshot_token" value={snapshot.token} />}
+                                                        </section>
+                                                    )}
                                                     <div className="space-y-2">
                                                         <Label htmlFor="reason">{t('reason')}</Label>
                                                         <Textarea
@@ -390,15 +454,15 @@ export default function Show({ import: delivery, dataset, review, page, pages, t
                                                         <Button
                                                             type="submit"
                                                             name="decision"
-                                                            value="publish"
+                                                            value={useSnapshot ? 'publish_snapshot' : 'publish'}
                                                             disabled={
                                                                 processing ||
-                                                                review.blockers.length > 0 ||
+                                                                (!useSnapshot && review.blockers.length > 0) ||
                                                                 (review.derivations > 0 &&
                                                                     (!allGeometryChecked || geometryReviewedForToken !== review.token))
                                                             }
                                                         >
-                                                            {processing ? t('saving') : t('publish')}
+                                                            {processing ? t('saving') : useSnapshot ? t('snapshot.publish') : t('publish')}
                                                         </Button>
                                                         <Button type="submit" name="decision" value="reject" variant="outline" disabled={processing}>
                                                             {t('reject')}

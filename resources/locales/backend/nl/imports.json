@@ -13,7 +13,16 @@
     "next": "Volgende",
     "review": "Levering beoordelen",
     "restrictions": "Algemeen gehandicaptenparkeren betekent niet onbeperkt of momenteel beschikbaar. Controleer alle tijden, uitzonderingen en opmerkingen in de brongegevens.",
-    "missing_note": "Ontbrekende records zijn signalen voor onderzoek. Deze import verwijdert of verbergt ze niet. Handmatige zichtbaarheid blijft behouden.",
+    "missing_note": "Standaard blijven ontbrekende locaties zichtbaar. Alleen bij de afzonderlijke keuze voor de volledige levering worden de getoonde ontbrekende locaties verborgen.",
+    "snapshot": {
+        "title": "Volledige levering gebruiken",
+        "summary": "Van de onzekere locaties worden er {{extra}} als nieuw opgenomen. In totaal komen er {{total}} locaties bij en verdwijnen er {{hidden}} van de kaart. UUID’s en historie blijven bewaard.",
+        "new": "Als nieuw behandelen",
+        "hide": "Verbergen bij publicatie",
+        "protected": "Handmatig beoordelen",
+        "confirm": "Ik heb de levering gecontroleerd en wil de getoonde wijzigingen toepassen bij publicatie.",
+        "publish": "Volledige levering publiceren"
+    },
     "reason": "Opmerking (optioneel)",
     "publish": "Goedkeuren en publiceren",
     "reject": "Levering afwijzen",
