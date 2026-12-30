@@ -649,6 +649,9 @@ it('preserves German municipal points through approval, publication and repeated
         expect($repeated['51']->source_record['source_attributes']['zeitlbeg'])->toBe('Mo.- Fr. 8-17 h (mit Parkscheibe 2 Std.)');
     }
 })->with([
+    ...(getenv('DUESSELDORF_ACCEPTANCE_FILE') ? [
+        'Düsseldorf' => ['de-duesseldorf', 'behplz-general', '05111000', fn () => file_get_contents(getenv('DUESSELDORF_ACCEPTANCE_FILE'))],
+    ] : []),
     'Köln' => ['de-koeln', 'general-disabled-all', '05315000', fn () => getenv('KOELN_ACCEPTANCE_FILE') ? file_get_contents(getenv('KOELN_ACCEPTANCE_FILE')) : koelnDiscoveryDelivery()],
     'Dortmund' => ['de-dortmund', 'oeffentlich-all', '05913000', fn () => getenv('DORTMUND_ACCEPTANCE_FILE') ? file_get_contents(getenv('DORTMUND_ACCEPTANCE_FILE')) : dortmundDiscoveryDelivery()],
     'Gelsenkirchen' => ['de-gelsenkirchen', 'behindertenparkplatz-all', '05513000', fn () => file_get_contents(base_path('tests/Fixtures/municipal/gelsenkirchen.json'))],
