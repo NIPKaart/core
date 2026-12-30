@@ -781,3 +781,21 @@ it('requires a single legacy Eindhoven place well inside one general bay across 
             ->and($row['facility_id'])->toBe($case === 'interior' ? ParkingMunicipal::sole()->id : null);
     }
 })->with(['interior', 'edge', 'capacity', 'wrong type', 'placeholder', 'overlap', 'other source']);
+
+it('separates distant Eindhoven object ID reuse from competing nearby claims', function (string $case) {
+    $old = eindhovenLegacyPoint(11);
+    $collision = eindhovenLegacyPoint(22, $case === 'nearby' ? 4.9001 : 4.92);
+    $collision['street'] = $case === 'same street' ? 'Teststraat' : 'Anderestraat';
+    $bay = eindhovenGeneralBay(22);
+    if ($case !== 'different target street') {
+        $bay['street'] = 'Teststraat';
+    }
+    if ($case === 'unknown provenance') {
+        unset($collision['source_attributes']['objectid']);
+    }
+    [$service, $import] = reviewMunicipalTransition([$old, $collision], [$bay]);
+    $import->datasetSource->forceFill(['code' => 'nl-eindhoven', 'selection' => 'gehandicapten-all']);
+    $row = $service->review($import)['identities'][0];
+    expect($row['method'])->toBe($case === 'distant' ? 'point_in_polygon' : 'review')
+        ->and($row['facility_id'])->toBe($case === 'distant' ? ParkingMunicipal::where('external_id', '11')->sole()->id : null);
+})->with(['distant', 'nearby', 'same street', 'different target street', 'unknown provenance']);
