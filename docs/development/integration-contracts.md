@@ -35,6 +35,17 @@ An administrator checks the source description, rights, selection, area and boun
 
 [ADR 0013](../adr/0013-discover-dataset-sources-from-deliveries-with-one-time-approval.md) still has decision status **proposed**. Discovery and approval are implemented; implementation alone does not change that status. Its original source-block catalog version was `nipkaart-offstreet-catalog-2`; the current catalog is `nipkaart-offstreet-catalog-3`, with capacity moved into separate observations (Amsterdam and Gent version 2, Hamburg version 3).
 
+### Admission policy for external parking data
+
+Approve and publish an external dataset only when the reviewer can establish all four conditions from consecutive scheduled deliveries. Assess catalogs and occupancy feeds separately.
+
+- **Availability** — the source consistently delivers complete data on schedule.
+- **Freshness** — data follows the expected update interval. For occupancy, use the actual measurement time. Repeated downloads of the same reading do not refresh it.
+- **Accuracy** — locations and counts agree with the source evidence. Resolve unexplained omissions, contradictions and possible double counting before publication.
+- **Stable identity** — the same physical location can be matched unambiguously across deliveries, even when provider IDs change.
+
+If any condition fails or lacks evidence, decline the dataset and document the reason and the evidence needed for reconsideration. Reassess only after the provider demonstrates improvement or resolves the uncertainty with verifiable evidence. This is a review policy. It does not automatically change production state.
+
 ### National location proposal sources
 
 [ADR 0015](../adr/0015-ingest-location-proposal-sources.md) covers `proposals/<dataset>/<delivery_id>.json` and `nipkaart-location-proposals-1`. NDW delivers one national E6 snapshot. Core uses the existing source approval and R2 receipts, then reconciles source points in the moderation database. These deliveries create neither dataset imports nor public map records. Full reconciliation scans also cover the proposal prefix when no R2 notification is received.
