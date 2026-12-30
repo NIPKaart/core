@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\DatasetDeliveryService;
 use App\Services\DatasetDeliveryStorage;
 use App\Services\OffstreetImportService;
+use App\Services\SourceRegistrar;
 use Aws\MockHandler;
 use Aws\Result;
 use Aws\S3\S3Client;
@@ -84,6 +85,25 @@ it('stages an uploaded catalog through the shared import screens and publishes i
     expect($garage->latitude)->toBe(52.3619)->and($garage->longitude)->toBe(4.88001);
     expect(ParkingOffstreet::where('external_id', 'P+R-ARENA')->sole())->parking_type->toBe('parkandride');
     expect($import->fresh())->state->toBe('published');
+});
+
+it('preserves garage and P+R identities across approved catalog imports without observations', function () {
+    $source = DatasetSource::factory()->offstreet()->pending()->create();
+    $user = offstreetReviewer();
+    $catalog = offstreetCatalog();
+    expect(fn () => stageOffstreet($catalog, $user))->toThrow(ValidationException::class);
+
+    app(SourceRegistrar::class)->approve($source, $user, null);
+    $import = stageOffstreet($catalog, $user);
+    $this->assertDatabaseCount('parking_offstreet_spaces', 0);
+    publishOffstreet($import, $user);
+    $ids = ParkingOffstreet::pluck('id', 'external_id')->all();
+    expect($ids)->toHaveCount(2);
+
+    publishOffstreet(stageOffstreet(offstreetCatalog(['retrieved_at' => now()->toISOString()]), $user), $user);
+    expect(ParkingOffstreet::pluck('id', 'external_id')->all())->toEqual($ids);
+    $this->assertDatabaseCount('parking_municipal_spaces', 0);
+    $this->assertDatabaseCount('parking_spaces', 0);
 });
 
 it('updates changed facilities on reimport while keeping identity, visibility, favorites, observed values and missing facilities', function () {
