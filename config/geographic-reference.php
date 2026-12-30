@@ -27,6 +27,7 @@ return [
             'name' => 'Belgium',
             'subdivisions' => [
                 'BE-BRU' => 'Brussels-Capital Region',
+                'BE-WLG' => 'Liège',
                 'BE-WNA' => 'Namur',
             ],
         ],
