@@ -41,6 +41,7 @@
         "table": {
             "updated_at": "Last updated",
             "source": "Source",
+            "time_restriction": "Time restriction",
             "terms": "Source terms",
             "fetched_at": "Source data fetched on"
         },

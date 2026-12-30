@@ -147,6 +147,9 @@ export default function ParkingDetailBody({ data, isLoggedIn, existence }: Props
                                 : []),
                         ]
                       : []),
+                  ...(source === 'municipal' && detail.provenance.time_restriction
+                      ? [{ label: t('municipal.table.time_restriction'), value: <span lang="de">{detail.provenance.time_restriction}</span> }]
+                      : []),
                   {
                       label: t('detail.rules.title'),
                       value: detail.rule ? (

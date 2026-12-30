@@ -41,6 +41,7 @@
         "table": {
             "updated_at": "Laatst bijgewerkt",
             "source": "Bron",
+            "time_restriction": "Tijdsbeperking",
             "terms": "Bronvoorwaarden",
             "fetched_at": "Brongegevens opgehaald op"
         },

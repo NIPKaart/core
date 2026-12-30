@@ -34,6 +34,7 @@ export type ParkingSpaceDetail = {
 
 export type MunicipalParkingDetail = {
     provenance: {
+        time_restriction?: string;
         name: string | null;
         attribution: string | null;
         url: string | null;

@@ -165,6 +165,13 @@ test('distance to the destination is formatted in metres or kilometres', () => {
     assert.equal(utils.formatDistance(1234, 'en'), '1.2 km');
 });
 
+test('municipal time restrictions appear verbatim alongside the parking rules only when provided', () => {
+    const restriction = 'Mo.- Fr. 8-17 h (mit Parkscheibe 2 Std.)';
+    const html = render('municipal', { provenance: { ...details.municipal.provenance, time_restriction: restriction } });
+    assert.ok(text(html).includes(`Rules and restrictions Time restriction ${restriction} Parking rules`));
+    assert.doesNotMatch(text(render('municipal')), /Time restriction/);
+});
+
 test('street parking omits fields its source never provides and marks missing known fields as unknown', () => {
     const municipal = text(render('municipal'));
     assert.doesNotMatch(municipal, /Max\. parking time|availability|Source data updated on/i);
