@@ -19,7 +19,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -62,7 +61,12 @@ class DatasetImportController extends Controller
 
         return Inertia::render('backend/imports/index', [
             'datasets' => $rows->map(fn (array $row) => Arr::only($row, ['id', 'name']))->values(),
-            'sources' => fn () => $this->paginateSources($request, $rows, $sourceFilters),
+            'sources' => fn () => [
+                'data' => $request->input('tab') === 'deliveries' ? [] : $rows
+                    ->sortBy([fn (array $a, array $b) => array_search($a['status'], SourceOverview::STATUSES) <=> array_search($b['status'], SourceOverview::STATUSES), ['name', 'asc']])
+                    ->values(),
+                'attention' => SourceOverview::ATTENTION,
+            ],
             'summary' => [
                 ...collect(SourceOverview::STATUSES)->mapWithKeys(fn (string $status) => [$status => $rows->where('status', $status)->count()])->all(),
                 'total' => $rows->count(),
@@ -73,37 +77,11 @@ class DatasetImportController extends Controller
             'filters' => [
                 'q' => $query, 'state' => $state, 'dataset' => $request->filled('dataset') ? $request->integer('dataset') : null,
                 'tab' => $request->string('tab', 'sources')->toString(), ...$sourceFilters,
+                'page' => max(1, $request->integer('page', 1)),
                 // A notification link opens this source's detail sheet.
                 'source' => $request->filled('source') ? $request->integer('source') : null,
             ],
         ]);
-    }
-
-    /**
-     * Filters and pages the overview; the default order puts sources that need an administrator first.
-     *
-     * @param  Collection<int, array<string, mixed>>  $rows
-     * @param  array{search: string, status: string, type: string, country: ?string}  $filters
-     */
-    private function paginateSources(Request $request, Collection $rows, array $filters): LengthAwarePaginator
-    {
-        $needle = mb_strtolower($filters['search']);
-        $filtered = $rows
-            ->when($needle !== '', fn (Collection $rows) => $rows->filter(fn (array $row) => str_contains(mb_strtolower(implode(' ', [
-                $row['name'], $row['code'], $row['municipality_name'], $row['municipality_code'], $row['publisher'],
-            ])), $needle)))
-            ->when($filters['status'] === 'attention', fn (Collection $rows) => $rows->whereIn('status', SourceOverview::ATTENTION))
-            ->when(! in_array($filters['status'], ['all', 'attention'], true), fn (Collection $rows) => $rows->where('status', $filters['status']))
-            ->when($filters['type'] !== 'all', fn (Collection $rows) => $rows->where('target_type', $filters['type']))
-            ->when($filters['country'] !== null, fn (Collection $rows) => $rows->where('country', $filters['country']))
-            ->sortBy([fn (array $a, array $b) => array_search($a['status'], SourceOverview::STATUSES) <=> array_search($b['status'], SourceOverview::STATUSES), ['name', 'asc']])
-            ->values();
-        $perPage = 25;
-        $page = max(1, min((int) $request->query('page', 1), (int) max(1, ceil($filtered->count() / $perPage))));
-
-        return (new LengthAwarePaginator($filtered->forPage($page, $perPage)->values(), $filtered->count(), $perPage, $page, [
-            'path' => $request->url(), 'pageName' => 'page',
-        ]))->withQueryString();
     }
 
     public function store(StoreDatasetImportRequest $request, DatasetDeliveryService $service): RedirectResponse
