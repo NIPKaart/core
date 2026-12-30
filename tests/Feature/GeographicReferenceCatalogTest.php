@@ -12,7 +12,7 @@ it('installs the baseline geography on an empty database', function () {
     $this->seed();
 
     $this->assertDatabaseCount('countries', 249);
-    $this->assertDatabaseCount('provinces', 18);
+    $this->assertDatabaseCount('provinces', 19);
 
     $netherlands = Country::where('code', 'NL')->sole();
     expect($netherlands->provinces()->orderBy('geocode')->pluck('geocode')->all())->toBe([
@@ -22,6 +22,7 @@ it('installs the baseline geography on an empty database', function () {
 
     $belgium = Country::where('code', 'BE')->sole();
     expect($belgium->provinces()->where('geocode', 'BE-BRU')->sole()->name)->toBe('Brussels-Capital Region');
+    expect($belgium->provinces()->where('geocode', 'BE-VOV')->sole()->name)->toBe('Oost-Vlaanderen');
     expect($belgium->provinces()->where('geocode', 'BE-WLG')->sole()->name)->toBe('Liège');
 
     $sweden = Country::where('code', 'SE')->sole();
@@ -45,5 +46,5 @@ it('fills missing geography without replacing existing records or their links', 
     expect($space->fresh())->country_id->toBe($country->id)->province_id->toBe($province->id)->municipality_id->toBe($municipality->id);
     expect($country->provinces()->where('geocode', 'NL-UT')->sole()->name)->toBe('Utrecht');
     $this->assertDatabaseCount('countries', 249);
-    $this->assertDatabaseCount('provinces', 19);
+    $this->assertDatabaseCount('provinces', 20);
 });
