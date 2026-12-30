@@ -99,7 +99,8 @@ class MunicipalIdentityService
             } elseif ($match !== null && $match['rounding_only'] && $match['id'] === $knownId) {
                 $id = $knownId;
                 $method = 'source_precision';
-            } elseif ($match !== null && $match['point_in_polygon'] && $match['street_evidence'] === 'same') {
+            } elseif ($match !== null && $match['point_in_polygon'] && ($match['street_evidence'] === 'same'
+                || ($match['street_evidence'] === 'different' && $match['single_eindhoven_bay']))) {
                 $id = $match['id'];
                 $method = 'point_in_polygon';
             } elseif ($knownId !== null || $options !== []) {
@@ -256,6 +257,8 @@ class MunicipalIdentityService
                 ...($row->point_in_polygon ? ['street_evidence' => $this->streetEvidence($old['street'] ?? null, $source['street'] ?? null, $eindhoven)] : []),
                 'point_in_polygon' => $row->point_in_polygon && $row->distance_metres <= 20
                     && $source['access_category'] === 'general' && in_array($old['access_category'], ['unknown', 'general'], true),
+                'single_eindhoven_bay' => $eindhoven && $row->point_in_polygon && $row->edge_distance >= 0.5
+                    && $row->distance_metres <= 2 && $this->singleEindhovenBay($old, $source),
                 'literal_geometry' => $literalGeometry,
                 'literal_match' => $literalGeometry && ($source['street'] ?? null) === ($old['street'] ?? null),
                 'similar_shape' => $named && $shift <= 0.00001,
@@ -268,6 +271,26 @@ class MunicipalIdentityService
         }
 
         return $result;
+    }
+
+    /**
+     * The old point inventory and the new E6a polygons may name opposite streets at a corner.
+     * Only accept a single legacy place, never a capacity cluster or an unverified feed.
+     *
+     * @param  array<string,mixed>  $old
+     * @param  array<string,mixed>  $new
+     */
+    private function singleEindhovenBay(array $old, array $new): bool
+    {
+        $point = $old['source_attributes'] ?? [];
+        $bay = $new['source_attributes'] ?? [];
+
+        return $old['access_category'] === 'unknown' && ($old['number'] ?? null) === 1
+            && ($point['aantal'] ?? null) === 1 && ($point['type_en_merk'] ?? null) === 'Parkeerplaats Gehandicapten'
+            && is_int($point['objectid'] ?? null) && (string) $point['objectid'] === $old['external_id']
+            && is_int($bay['objectid'] ?? null) && (string) $bay['objectid'] === $new['external_id']
+            && ($bay['type'] ?? null) === 'e6a' && ($bay['type_parkeerplaats'] ?? null) === 'Algemene gehandicaptenparkeerplaats'
+            && ($new['number'] ?? 1) === 1;
     }
 
     /** @return array<string,int> */
