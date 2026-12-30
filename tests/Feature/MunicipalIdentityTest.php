@@ -749,3 +749,35 @@ it('rechecks a retained Stockholm group when a favorite appears before publicati
     expect($import->refresh()->state)->toBe('pending')->and($service->review($import)['counts']['conflict'])->toBe(2)
         ->and($import->identity_decisions['pair:'.$group['key']]['reason'])->toBe($data['reason']);
 });
+
+function eindhovenLegacyPoint(int $id, float $longitude = 4.9): array
+{
+    return [...identityMunicipalRecord((string) $id, $longitude), 'number' => 1, 'access_category' => 'unknown',
+        'source_attributes' => ['aantal' => 1, 'objectid' => $id, 'type_en_merk' => 'Parkeerplaats Gehandicapten']];
+}
+
+function eindhovenGeneralBay(int $id): array
+{
+    return [...identityPolygon((string) $id), 'street' => 'Dwarsstraat',
+        'source_attributes' => ['objectid' => $id, 'type' => 'e6a', 'type_parkeerplaats' => 'Algemene gehandicaptenparkeerplaats']];
+}
+
+it('requires a single legacy Eindhoven place well inside one general bay across street changes', function (string $case) {
+    $old = eindhovenLegacyPoint(11, $case === 'edge' ? 4.900019 : 4.9);
+    $bay = eindhovenGeneralBay(22);
+    if ($case === 'capacity') {
+        $old['number'] = 2;
+    } elseif ($case === 'wrong type') {
+        $bay['source_attributes']['type'] = 'other';
+    } elseif ($case === 'placeholder') {
+        $old['street'] = 'Niet ingevuld';
+    }
+    [$service, $import] = reviewMunicipalTransition([$old], $case === 'overlap' ? [$bay, eindhovenGeneralBay(23)] : [$bay]);
+    if ($case !== 'other source') {
+        $import->datasetSource->forceFill(['code' => 'nl-eindhoven', 'selection' => 'gehandicapten-all']);
+    }
+    foreach ($service->review($import)['identities'] as $row) {
+        expect($row['method'])->toBe($case === 'interior' ? 'point_in_polygon' : 'review')
+            ->and($row['facility_id'])->toBe($case === 'interior' ? ParkingMunicipal::sole()->id : null);
+    }
+})->with(['interior', 'edge', 'capacity', 'wrong type', 'placeholder', 'overlap', 'other source']);
