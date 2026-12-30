@@ -8,7 +8,6 @@ use App\Support\MunicipalSnapshot;
 use App\Support\StockholmRegulation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 final class StockholmContinuity
 {
@@ -30,7 +29,7 @@ final class StockholmContinuity
         $aliases = collect($previous?->identity_resolution)->keyBy('external_id');
         $priorGroups = $aliases->where('method', 'regulation_group')->keyBy('decision.group_key');
         $targets = collect($groups)->pluck('retained')->flatten(1)->pluck('id')->all();
-        $protected = $this->protectedIds($targets);
+        $protected = MunicipalSnapshotPlan::protectedIds($targets);
         $indices = array_flip(array_column($identities, 'external_id'));
         $open = [];
         $decisions = $import->identity_decisions ?? [];
@@ -113,20 +112,5 @@ final class StockholmContinuity
         unset($record['external_id'], $record['source_attributes']['id'], $record['source_attributes']['properties']['FID']);
 
         return $record;
-    }
-
-    /**
-     * @param  list<string>  $ids
-     * @return list<string>
-     */
-    private function protectedIds(array $ids): array
-    {
-        $protected = [];
-        foreach (['favorites' => 'favoritable_id', 'parking_space_confirmations' => 'parking_municipal_id', 'parking_place_reports' => 'parking_municipal_id',
-            'parking_place_removals' => 'place_id', 'location_proposal_decisions' => 'existing_parking_municipal_id', 'community_point_events' => 'subject_id'] as $table => $field) {
-            $protected = [...$protected, ...DB::table($table)->whereIn($field, $ids)->distinct()->pluck($field)];
-        }
-
-        return $protected;
     }
 }

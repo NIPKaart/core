@@ -821,3 +821,69 @@ it('recognizes additional polygon bays only when the old neighbours still coexis
         ->and($rows['extra']['method'])->toBe(in_array($case, ['missing', 'duplicate', 'overlap'], true) ? 'review' : 'new')
         ->and($rows['extra']['facility_id'])->toBeNull();
 })->with(['extra first', 'retained first', 'touching', 'missing', 'duplicate', 'overlap']);
+
+it('previews a complete selection and keeps the previous UUID and history when explicitly replacing an uncertain location', function () {
+    [$service, $import, $user] = reviewMunicipalTransition([identityMunicipalRecord('old')], [identityMunicipalRecord('next', 4.90006)]);
+    $old = ParkingMunicipal::sole();
+    $previous = $old->published_import_id;
+    $review = $service->review($import, preview: true);
+    expect($review['snapshot'])->toMatchArray(['new' => ['next'], 'hide' => [$old->id => 'old'], 'protected' => [], 'reasons' => []]);
+    $this->actingAs($user)->get(route('app.imports.show', $import))->assertInertia(fn (Assert $page) => $page
+        ->where('review.snapshot.new', ['next'])->where('review.snapshot.token', $review['snapshot']['token']));
+    expect($old->refresh()->visibility)->toBeTrue();
+    expect(fn () => $service->decide($import, $user, 'publish_snapshot', null, $review['token']))->toThrow(ValidationException::class);
+    $this->actingAs($user)->patch(route('app.imports.update', $import), [
+        'decision' => 'publish_snapshot', 'review_token' => $review['token'], 'snapshot_token' => $review['snapshot']['token'],
+    ])->assertSessionHasNoErrors()->assertRedirect(route('app.imports.index'));
+    $import->refresh();
+    expect($old->refresh()->visibility)->toBeFalse()
+        ->and($old->published_import_id)->toBe($previous)
+        ->and($import->before_values[$old->id]['visibility'])->toBeTrue()
+        ->and($import->identity_resolution[0]['facility_id'])->not->toBe($old->id)
+        ->and($import->identity_resolution[0]['method'])->toBe('new')
+        ->and($import->publication_checks['snapshot']['hide'])->toBe([$old->id => 'old'])
+        ->and(ParkingMunicipal::where('visibility', true)->sole()->external_id)->toBe('next');
+});
+
+it('refuses snapshot publication when a contribution or correction appears after preview', function (string $case) {
+    [$service, $import, $user] = reviewMunicipalTransition([identityMunicipalRecord('old')], [identityMunicipalRecord('next', 4.90006)]);
+    $old = ParkingMunicipal::sole();
+    $token = $service->review($import, preview: true)['snapshot']['token'];
+    if ($case === 'favorite') {
+        Favorite::factory()->for($user)->create(['favoritable_type' => $old->getMorphClass(), 'favoritable_id' => $old->id]);
+    } else {
+        $old->update(['street' => 'Correctie']);
+    }
+    $plan = $service->review($import, preview: true)['snapshot'];
+    expect($plan['new'])->toBe([])->and($plan['hide'])->toBe([])->and($plan['protected'])->toBe(['old']);
+    expect(fn () => $service->decide($import, $user, 'publish_snapshot', null, $token))->toThrow(ValidationException::class);
+    expect($old->refresh()->visibility)->toBeTrue()->and($import->refresh()->state)->toBe('pending');
+    if ($case === 'favorite') {
+        $this->assertDatabaseCount('favorites', 1);
+    }
+})->with(['favorite', 'correction']);
+
+it('blocks a suspicious complete selection even with a fresh snapshot token', function () {
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('a'), identityMunicipalRecord('b', 4.901), identityMunicipalRecord('c', 4.902)],
+        [identityMunicipalRecord('new', 4.905)],
+    );
+    $plan = $service->review($import, preview: true)['snapshot'];
+    expect($plan['reasons'])->toContain('many_missing');
+    expect(fn () => $service->decide($import, $user, 'publish_snapshot', null, $plan['token']))->toThrow(ValidationException::class);
+    expect(ParkingMunicipal::where('visibility', true)->count())->toBe(3);
+});
+
+it('keeps explicit links when using the complete selection for other uncertain rows', function () {
+    [$service, $import, $user] = reviewMunicipalTransition(
+        [identityMunicipalRecord('old'), identityMunicipalRecord('other', 4.902)],
+        [identityMunicipalRecord('next', 4.90006), identityMunicipalRecord('extra', 4.90206)],
+    );
+    $id = ParkingMunicipal::where('external_id', 'old')->sole()->id;
+    $service->resolveIdentity($import, $user, 'next', $id, 'Confirmed link', $service->review($import)['token']);
+    $plan = $service->review($import->refresh(), preview: true)['snapshot'];
+    expect($plan['new'])->toBe(['extra']);
+    $service->decide($import, $user, 'publish_snapshot', null, $plan['token']);
+    expect($import->refresh()->identity_resolution[0])->toMatchArray(['method' => 'manual', 'facility_id' => $id])
+        ->and(ParkingMunicipal::findOrFail($id)->visibility)->toBeTrue();
+});

@@ -9,6 +9,7 @@ use App\Models\DatasetSource;
 use App\Models\User;
 use App\Notifications\DatasetImport\ReadyForReview;
 use App\Notifications\DatasetImport\ReviewNotificationChannel;
+use App\Services\MunicipalImportService;
 use App\Support\MunicipalSnapshot;
 use App\Support\OffstreetSnapshot;
 use App\Support\SourceDescription;
@@ -76,12 +77,18 @@ trait StagesDatasetImports
             if ($import->isSuperseded()) {
                 throw ValidationException::withMessages(['decision' => 'Deze levering is vervangen door een nieuwere levering.']);
             }
-            if ($decision === 'publish') {
+            $snapshot = $decision === 'publish_snapshot' && $this instanceof MunicipalImportService;
+            if ($decision === 'publish' || $snapshot) {
                 if (! $source->isApproved()) {
                     throw ValidationException::withMessages(['decision' => 'Keur de bron eerst goed.']);
                 }
-                $review = $this->review($import, true);
-                if ($review['blockers'] || ! hash_equals($review['token'], $reviewToken)) {
+                $review = $snapshot ? $this->review($import, true, preview: true) : $this->review($import, true);
+                if ($snapshot) {
+                    $plan = $review['snapshot'] ?? null;
+                    if (! $plan || $plan['reasons'] !== [] || ! hash_equals($plan['token'], $reviewToken)) {
+                        throw ValidationException::withMessages(['decision' => 'Controleer de volledige levering en de uitzonderingen opnieuw.']);
+                    }
+                } elseif ($review['blockers'] || ! hash_equals($review['token'], $reviewToken)) {
                     throw ValidationException::withMessages(['decision' => $review['blockers'] ?: ['De gegevens zijn veranderd. Bekijk de verschillen opnieuw.']]);
                 }
                 if ($review['derivations'] > 0 && ! $geometryReviewed) {
@@ -89,10 +96,11 @@ trait StagesDatasetImports
                 }
                 $import->publication_checks = [
                     ...($import->publication_checks ?? $this->publicationPolicy->assess($import, $source, $review)),
+                    ...($snapshot ? ['snapshot' => $plan] : []),
                     'acknowledged_missing_ids' => array_values(array_map(fn (array $row): string => $row['current']['id'],
                         array_filter($review['rows'], fn (array $row): bool => $row['status'] === 'missing'))),
                 ];
-                $this->publishAccepted($import, $source, $actor, $reason);
+                $this->publishAccepted($import, $source, $actor, $reason, $plan ?? null);
             } elseif ($decision !== 'reject') {
                 throw ValidationException::withMessages(['decision' => 'Ongeldige beslissing.']);
             }
@@ -191,9 +199,13 @@ trait StagesDatasetImports
         });
     }
 
-    private function publishAccepted(DatasetImport $import, DatasetSource $source, ?User $actor = null, ?string $reason = null): void
+    private function publishAccepted(DatasetImport $import, DatasetSource $source, ?User $actor = null, ?string $reason = null, ?array $plan = null): void
     {
-        $this->publish($import, $source);
+        if ($plan !== null && $this instanceof MunicipalImportService) {
+            $this->publish($import, $source, $plan);
+        } else {
+            $this->publish($import, $source);
+        }
         $source->last_published_retrieved_at = $import->retrieved_at;
         $source->save();
         $import->forceFill([

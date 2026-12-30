@@ -13,7 +13,16 @@
     "next": "Next",
     "review": "Review delivery",
     "restrictions": "General accessible parking does not mean unrestricted or currently available parking. Review all times, exceptions and notes in the source data.",
-    "missing_note": "Missing records are candidates for investigation. This import does not delete or hide them. Manual visibility is preserved.",
+    "missing_note": "Missing locations remain visible by default. Only the complete delivery option hides the listed missing locations.",
+    "snapshot": {
+        "title": "Use the complete delivery",
+        "summary": "Treat {{extra}} uncertain locations as new. In total, {{total}} locations will be added and {{hidden}} hidden from the map. UUIDs and history are retained.",
+        "new": "Treat as new",
+        "hide": "Hide on publication",
+        "protected": "Review manually",
+        "confirm": "I have checked the delivery and want to apply the listed changes on publication.",
+        "publish": "Publish complete delivery"
+    },
     "reason": "Note (optional)",
     "publish": "Approve and publish",
     "reject": "Reject delivery",

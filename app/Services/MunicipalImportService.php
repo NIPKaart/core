@@ -20,6 +20,8 @@ class MunicipalImportService implements DatasetImporter
 {
     use StagesDatasetImports;
 
+    public const string IDENTITY_BLOCKER = 'Beoordeel eerst de onzekere locatiekoppelingen.';
+
     public function __construct(private MunicipalSnapshot $snapshot, private MunicipalIdentityService $identity, private DatasetPublicationPolicy $publicationPolicy, private StockholmContinuity $continuity) {}
 
     /** @return array<string, mixed> */
@@ -38,7 +40,7 @@ class MunicipalImportService implements DatasetImporter
     }
 
     /** @return array<string, mixed> */
-    public function review(DatasetImport $import, bool $lock = false): array
+    public function review(DatasetImport $import, bool $lock = false, bool $preview = false): array
     {
         $source = $import->datasetSource;
         $query = ParkingMunicipal::where('dataset_source_id', $source->id)->orderBy('id');
@@ -46,6 +48,7 @@ class MunicipalImportService implements DatasetImporter
             $query->lockForUpdate();
         }
         $existing = $query->get()->keyBy('id');
+        $all = $preview ? clone $existing : null;
         $identities = $this->identity->resolve($import, $existing);
         $groups = $import->state === 'pending' && StockholmRegulation::appliesTo($source)
             ? $this->continuity->review($import, $identities, $existing) : [];
@@ -122,13 +125,18 @@ class MunicipalImportService implements DatasetImporter
             $blockers[] = 'Deze levering is niet nieuwer dan de laatst gepubliceerde levering.';
         }
         if (collect($identities)->contains('method', 'review')) {
-            $blockers[] = 'Beoordeel eerst de onzekere locatiekoppelingen.';
+            $blockers[] = self::IDENTITY_BLOCKER;
         }
         if (collect($rows)->contains(fn (array $row): bool => $row['conflicts'] !== [])) {
             $blockers[] = 'Bronwijzigingen conflicteren met handmatig aangepaste velden. Publicatie is geblokkeerd.';
         }
 
-        return ['identity_groups' => $groups, 'identities' => $identities, 'rows' => $rows, 'counts' => $counts, 'derivations' => $derivations, 'blockers' => $blockers, 'token' => MunicipalSnapshot::fingerprint([$source->configuration(), $source->last_published_retrieved_at, $rows, $import->identity_decisions, $groups])];
+        $review = ['identity_groups' => $groups, 'identities' => $identities, 'rows' => $rows, 'counts' => $counts, 'derivations' => $derivations, 'blockers' => $blockers, 'token' => MunicipalSnapshot::fingerprint([$source->configuration(), $source->last_published_retrieved_at, $rows, $import->identity_decisions, $groups])];
+        if ($all !== null && $import->state === 'pending' && ($counts['missing'] || $counts['conflict'])) {
+            $review['snapshot'] = MunicipalSnapshotPlan::preview($import, $review, $all, $this->publicationPolicy);
+        }
+
+        return $review;
     }
 
     /** Records an explicit identity decision without changing published municipal spaces. */
@@ -208,16 +216,24 @@ class MunicipalImportService implements DatasetImporter
         });
     }
 
-    protected function publish(DatasetImport $import, DatasetSource $source): void
+    protected function publish(DatasetImport $import, DatasetSource $source, ?array $plan = null): void
     {
         $municipality = $source->municipality;
         $existing = ParkingMunicipal::where('dataset_source_id', $source->id)->orderBy('id')->get()->keyBy('id');
         $identities = $this->identity->resolve($import, $existing);
         if (StockholmRegulation::appliesTo($source)) {
             $this->continuity->review($import, $identities, $existing);
-            if (collect($identities)->contains('method', 'review')) {
+        }
+        $new = array_fill_keys($plan['new'] ?? [], true);
+        foreach ($identities as $index => $identity) {
+            if ($identity['method'] !== 'review') {
+                continue;
+            }
+            if (! isset($new[$identity['external_id']]) || $identity['facility_id'] !== null || $identity['decision'] !== null) {
                 throw ValidationException::withMessages(['identity' => 'Controleer de koppelingen opnieuw.']);
             }
+            $identities[$index]['method'] = 'new';
+            $identities[$index]['suggested_id'] = null;
         }
         $seen = [];
         $updates = [];
@@ -268,6 +284,17 @@ class MunicipalImportService implements DatasetImporter
         ParkingMunicipal::where('dataset_source_id', $source->id)
             ->whereIn('id', $seen)
             ->toBase()->update(['last_checked_at' => now(), 'published_import_id' => $import->id]);
+        $hide = array_keys($plan['hide'] ?? []);
+        if ($hide !== []) {
+            foreach ($hide as $id) {
+                $before[$id] = Arr::except($existing->get($id)->getAttributes(), ['location']);
+            }
+            // Avoid the model hook that deletes favorites. Roll back if contributions arrived during publication.
+            ParkingMunicipal::whereKey($hide)->update(['visibility' => false]);
+            if (MunicipalSnapshotPlan::protectedIds($hide) !== []) {
+                throw ValidationException::withMessages(['decision' => 'Controleer de gewijzigde locaties opnieuw.']);
+            }
+        }
         $import->before_values = $before;
         $import->identity_resolution = $identities;
     }
