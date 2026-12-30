@@ -2,12 +2,10 @@
 
 use App\Enums\UserRole;
 use App\Jobs\ProcessDatasetDelivery;
-use App\Models\Country;
 use App\Models\DatasetDelivery;
 use App\Models\DatasetImport;
 use App\Models\DatasetSource;
 use App\Models\ParkingOffstreet;
-use App\Models\Province;
 use App\Models\User;
 use App\Notifications\DatasetImport\SourceAwaitingApproval;
 use App\Services\DatasetDeliveryService;
@@ -382,7 +380,7 @@ it('discovers, approves, reviews and publishes the real complete Gent catalog wi
     $catalog = gentDelivery('catalog');
     $observations = gentDelivery('observations');
     $this->travelTo(CarbonImmutable::parse($observations['fetched_at'])->addSecond());
-    Province::factory()->state(['geocode' => 'BE-VOV'])->for(Country::factory()->state(['code' => 'BE']))->create();
+    $this->artisan('nipkaart:sync-geographic-reference')->assertSuccessful();
     $user = User::factory()->create();
     $user->assignRole(UserRole::ADMIN);
     Queue::fake([ProcessDatasetDelivery::class]);
