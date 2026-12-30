@@ -58,6 +58,7 @@ class MunicipalIdentityService
                 }
             }
         }
+        $additionalBays = [];
         $reserved = [];
         $fallbacks = [];
         foreach ($import->records as $record) {
@@ -146,6 +147,14 @@ class MunicipalIdentityService
                 && ($knownId === null || $knownId === $options[0]['id'])) {
                 $suggested = $options[0]['id'];
             }
+            if ($method === 'review' && $decision === null && $knownId === null && ! $aliases->has($externalId)
+                && $options !== [] && $record['source']['geometry']['type'] === 'Polygon' && ($record['source']['number'] ?? null) === 1
+                && (($source->code === 'nl-amsterdam' && $source->selection === 'e6a-all' && $record['source']['access_category'] === 'general')
+                    || ($source->code === 'be-antwerpen' && $source->selection === 'identified-disabled-all'
+                        && ($record['source']['source_attributes']['GISID'] ?? null) === $externalId
+                        && ($record['source']['source_attributes']['STATUS'] ?? null) === 'actief'))) {
+                $additionalBays[] = count($rows);
+            }
             $rows[] = [
                 'external_id' => $externalId, 'facility_id' => $id, 'method' => $method,
                 'candidates' => $options, 'decision' => $decision,
@@ -171,7 +180,65 @@ class MunicipalIdentityService
             }
         }
 
+        unset($row);
+        if ($additionalBays !== []) {
+            $this->recognizeAdditionalBays($import, $rows, $additionalBays);
+        }
+
         return $rows;
+    }
+
+    /**
+     * An extra bay must coexist with every nearby identity. Only compare after
+     * resolving collisions, so input order and manual decisions cannot supply that proof.
+     *
+     * @param  list<array<string,mixed>>  $rows
+     * @param  list<int>  $indices
+     */
+    private function recognizeAdditionalBays(DatasetImport $import, array &$rows, array $indices): void
+    {
+        $retained = [];
+        foreach ($rows as $row) {
+            if (in_array($row['method'], ['source_id', 'source_precision'], true)) {
+                $retained[$row['facility_id']] = $row['external_id'];
+            }
+        }
+        $possible = [];
+        foreach ($indices as $index) {
+            foreach ($rows[$index]['candidates'] as $candidate) {
+                if (($retained[$candidate['id']] ?? null) !== $candidate['previous_external_id']
+                    || $candidate['previous_external_id'] === $rows[$index]['external_id'] || ! $candidate['same_type']) {
+                    continue 2;
+                }
+            }
+            $possible[$index] = true;
+        }
+        if ($possible === []) {
+            return;
+        }
+
+        $shapes = [];
+        foreach ($import->records as $index => $record) {
+            $shapes[] = ['idx' => $index, 'candidate' => isset($possible[$index]), 'geometry' => $record['source']['geometry']];
+        }
+        // Adjacent polygons may share an edge. Reject any interior overlap, including duplicate incoming claims.
+        $separate = DB::select(<<<'SQL'
+            WITH bays AS MATERIALIZED (
+                SELECT idx, candidate, ST_GeomFromGeoJSON(geometry) AS shape
+                FROM jsonb_to_recordset(?::jsonb) AS b(idx int, candidate boolean, geometry jsonb)
+            )
+            SELECT a.idx FROM bays a
+            WHERE a.candidate AND ST_IsValid(a.shape) AND NOT ST_IsEmpty(a.shape)
+              AND NOT EXISTS (
+                SELECT 1 FROM bays b WHERE b.idx <> a.idx AND b.shape && a.shape
+                  AND CASE WHEN ST_IsValid(b.shape) AND ST_IsValid(a.shape)
+                    THEN NOT ST_Relate(a.shape, b.shape, 'F********') ELSE true END
+              )
+            SQL, [json_encode($shapes, JSON_THROW_ON_ERROR)]);
+        foreach ($separate as $bay) {
+            $rows[$bay->idx]['method'] = 'new';
+            $rows[$bay->idx]['suggested_id'] = null;
+        }
     }
 
     /** @return array<string, list<array<string, mixed>>> */

@@ -799,3 +799,25 @@ it('separates distant Eindhoven object ID reuse from competing nearby claims', f
     expect($row['method'])->toBe($case === 'distant' ? 'point_in_polygon' : 'review')
         ->and($row['facility_id'])->toBe($case === 'distant' ? ParkingMunicipal::where('external_id', '11')->sole()->id : null);
 })->with(['distant', 'nearby', 'same street', 'different target street', 'unknown provenance']);
+
+it('recognizes additional polygon bays only when the old neighbours still coexist', function (string $case) {
+    $old = [...identityPolygon('retained'), 'number' => 1];
+    $extra = [...identityPolygon('extra', $case === 'overlap' ? 4.90001 : 4.90008), 'number' => 1];
+    $before = [$old];
+    $after = [$extra, $old];
+    if ($case === 'missing') {
+        $before[] = identityPolygon('missing', 4.90014);
+    } elseif ($case === 'duplicate') {
+        $after[] = [...$extra, 'external_id' => 'copy'];
+    } elseif ($case === 'retained first') {
+        $after = [$old, $extra];
+    } elseif ($case === 'touching') {
+        $after[0]['geometry']['coordinates'][0][0][0] = $after[0]['geometry']['coordinates'][0][3][0]
+            = $after[0]['geometry']['coordinates'][0][4][0] = $old['geometry']['coordinates'][0][1][0];
+    }
+    [$service, $import] = reviewMunicipalTransition($before, $after);
+    $rows = collect($service->review($import)['identities'])->keyBy('external_id');
+    expect($rows['retained']['method'])->toBe('source_id')
+        ->and($rows['extra']['method'])->toBe(in_array($case, ['missing', 'duplicate', 'overlap'], true) ? 'review' : 'new')
+        ->and($rows['extra']['facility_id'])->toBeNull();
+})->with(['extra first', 'retained first', 'touching', 'missing', 'duplicate', 'overlap']);
