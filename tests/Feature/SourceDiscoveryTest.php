@@ -647,6 +647,17 @@ it('preserves German municipal points through approval, publication and repeated
         expect($restricted->keys()->all())->toEqualCanonicalizing([51, 57, 98, 101]);
         expect($repeated['51']->number)->toBe(2);
         expect($repeated['51']->source_record['source_attributes']['zeitlbeg'])->toBe('Mo.- Fr. 8-17 h (mit Parkscheibe 2 Std.)');
+
+        foreach ($restricted as $space) {
+            $this->getJson('/map/parking-municipal/'.$space->id)->assertOk()
+                ->assertJsonPath('provenance.time_restriction', $space->source_record['source_attributes']['zeitlbeg'])
+                ->assertJsonPath('provenance.attribution', $data['source']['attribution'])
+                ->assertJsonPath('provenance.url', $data['source']['source_url'])
+                ->assertJsonPath('provenance.terms_url', $data['source']['terms_url'])
+                ->assertJsonMissingPath('source_record');
+        }
+        $unrestricted = $repeated->first(fn (ParkingMunicipal $space) => blank($space->source_record['source_attributes']['zeitlbeg']));
+        $this->getJson('/map/parking-municipal/'.$unrestricted->id)->assertOk()->assertJsonMissingPath('provenance.time_restriction');
     }
 })->with([
     ...(getenv('DUESSELDORF_ACCEPTANCE_FILE') ? [
