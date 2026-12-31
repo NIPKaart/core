@@ -111,6 +111,21 @@ class MunicipalImportService implements DatasetImporter
             }
         }
         $existing->forget(array_keys($groupMembers));
+        // Keep hidden locations available for matching. A later source sighting ends the snapshot exclusion.
+        if ($existing->contains('visibility', false)) {
+            $hidden = DB::table('parking_municipal_spaces as space')
+                ->join('dataset_imports as last_seen', 'last_seen.id', '=', 'space.published_import_id')
+                ->join('dataset_imports as snapshot', 'snapshot.dataset_source_id', '=', 'space.dataset_source_id')
+                ->where('space.dataset_source_id', $source->id)
+                ->where('space.visibility', false)
+                ->where('snapshot.state', 'published')
+                ->where('snapshot.retrieved_at', '<', $import->retrieved_at)
+                ->whereColumn('snapshot.retrieved_at', '>', 'last_seen.retrieved_at')
+                ->whereNotNull('snapshot.publication_checks->snapshot->hide')
+                ->whereRaw("jsonb_exists(snapshot.publication_checks->'snapshot'->'hide', space.id::text)")
+                ->pluck('space.id');
+            $existing->forget($hidden->all());
+        }
         foreach ($existing as $space) {
             $counts['missing']++;
             $rows[] = ['external_id' => $space->source_record['external_id'] ?? $space->external_id, 'status' => 'missing', 'fields' => [], 'conflicts' => [], 'before' => $space->source_record, 'after' => null, 'point' => ['latitude' => $space->latitude, 'longitude' => $space->longitude], 'current' => $space->only(['id', 'visibility'])];

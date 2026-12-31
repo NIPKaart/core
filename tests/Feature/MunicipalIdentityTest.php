@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\UserRole;
+use App\Models\DatasetImport;
 use App\Models\DatasetSource;
 use App\Models\Favorite;
 use App\Models\ParkingMunicipal;
@@ -884,6 +885,35 @@ it('previews a complete selection and keeps the previous UUID and history when e
         ->and($import->identity_resolution[0]['method'])->toBe('new')
         ->and($import->publication_checks['snapshot']['hide'])->toBe([$old->id => 'old'])
         ->and(ParkingMunicipal::where('visibility', true)->sole()->external_id)->toBe('next');
+});
+
+it('excludes snapshot-hidden locations from missing only until they return to the source', function () {
+    $old = identityMunicipalRecord('old');
+    $kept = identityMunicipalRecord('kept', 4.91);
+    [$service, $import, $user] = reviewMunicipalTransition([$old, $kept], [$kept]);
+    $plan = $service->review($import, preview: true)['snapshot'];
+    $service->decide($import, $user, 'publish_snapshot', null, $plan['token']);
+    $hidden = ParkingMunicipal::where('external_id', 'old')->sole();
+
+    $deliver = function (array $records) use ($service, $user): DatasetImport {
+        $this->travel(5)->minutes();
+
+        return $service->intake(json_encode(identityMunicipalDelivery($records), JSON_THROW_ON_ERROR), $user);
+    };
+    $next = $deliver([$kept]);
+    $review = $service->review($next);
+    expect(array_column($review['rows'], 'external_id'))->toBe(['kept']);
+    $service->decide($next, $user, 'publish', null, $review['token']);
+    expect($next->refresh()->publication_checks['counts'])->toMatchArray(['missing' => 0, 'newly_missing' => 0]);
+
+    $return = $deliver([$old, $kept]);
+    $service->decide($return, $user, 'publish', null, $service->review($return)['token']);
+    expect($hidden->refresh()->published_import_id)->toBe($return->id);
+    expect($hidden->visibility)->toBeFalse();
+
+    $absent = $deliver([$kept]);
+    $service->decide($absent, $user, 'publish', null, $service->review($absent)['token']);
+    expect($absent->refresh()->publication_checks['counts'])->toMatchArray(['missing' => 1, 'newly_missing' => 1]);
 });
 
 it('refuses snapshot publication when a contribution or correction appears after preview', function (string $case) {
