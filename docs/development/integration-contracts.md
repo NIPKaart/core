@@ -37,14 +37,16 @@ An administrator checks the source description, rights, selection, area and boun
 
 ### Admission policy for external parking data
 
-Approve and publish an external dataset only when the reviewer can establish all four conditions from consecutive scheduled deliveries. Assess catalogs and occupancy feeds separately.
+The [municipal and proposal collector](https://github.com/NIPKaart/disabled-parking) and [offstreet collector](https://github.com/NIPKaart/offstreet-parking) own source assessment. Before enabling automatic collection, document the selection, reuse rights, attribution and evidence from repeated local checks at the intended cadence in the collector issue or PR. Assess catalogs and occupancy separately against all four criteria.
 
 - **Availability** — the source consistently delivers complete data on schedule.
 - **Freshness** — data follows the expected update interval. For occupancy, use the actual measurement time. Repeated downloads of the same reading do not refresh it.
 - **Accuracy** — locations and counts agree with the source evidence. Resolve unexplained omissions, contradictions and possible double counting before publication.
 - **Stable identity** — the same physical location can be matched unambiguously across deliveries, even when provider IDs change.
 
-If any condition fails or lacks evidence, decline the dataset and document the reason and the evidence needed for reconsideration. Reassess only after the provider demonstrates improvement or resolves the uncertainty with verifiable evidence. This is a review policy. It does not automatically change production state.
+Start as `candidate` for local checks only. Mark a source `active` only after acceptance. Occupancy also requires explicit opt-in. If the evidence is insufficient, mark the source `rejected`, record why and specify what would justify reassessment. Resume review only with verifiable new evidence. Only active sources may be scheduled, delivered to R2 or retried.
+
+Collector admission does not authorize publication. Core retains technical validation, source approval, identity and overlap review, and the publication decision. Verify actual scheduled deliveries through R2 and core separately. Changing collector admission leaves existing core registrations and stored deliveries untouched.
 
 ### National location proposal sources
 
