@@ -35,6 +35,19 @@ An administrator checks the source description, rights, selection, area and boun
 
 [ADR 0013](../adr/0013-discover-dataset-sources-from-deliveries-with-one-time-approval.md) still has decision status **proposed**. Discovery and approval are implemented; implementation alone does not change that status. Its original source-block catalog version was `nipkaart-offstreet-catalog-2`; the current catalog is `nipkaart-offstreet-catalog-3`, with capacity moved into separate observations (Amsterdam and Gent version 2, Hamburg version 3).
 
+### Admission policy for external parking data
+
+The [municipal and proposal collector](https://github.com/NIPKaart/disabled-parking) and [offstreet collector](https://github.com/NIPKaart/offstreet-parking) own source assessment. Before enabling automatic collection, document the selection, reuse rights, attribution and evidence from repeated local checks at the intended cadence in the collector issue or PR. Assess catalogs and occupancy separately against all four criteria.
+
+- **Availability** — the source consistently delivers complete data on schedule.
+- **Freshness** — data follows the expected update interval. For occupancy, use the actual measurement time. Repeated downloads of the same reading do not refresh it.
+- **Accuracy** — locations and counts agree with the source evidence. Resolve unexplained omissions, contradictions and possible double counting before publication.
+- **Stable identity** — the same physical location can be matched unambiguously across deliveries, even when provider IDs change.
+
+Start as `candidate` for local checks only. Mark a source `active` only after acceptance. Occupancy also requires explicit opt-in. If the evidence is insufficient, mark the source `rejected`, record why and specify what would justify reassessment. Resume review only with verifiable new evidence. Only active sources may be scheduled, delivered to R2 or retried.
+
+Collector admission does not authorize publication. Core retains technical validation, source approval, identity and overlap review, and the publication decision. Verify actual scheduled deliveries through R2 and core separately. Changing collector admission leaves existing core registrations and stored deliveries untouched.
+
 ### National location proposal sources
 
 [ADR 0015](../adr/0015-ingest-location-proposal-sources.md) covers `proposals/<dataset>/<delivery_id>.json` and `nipkaart-location-proposals-1`. NDW delivers one national E6 snapshot. Core uses the existing source approval and R2 receipts, then reconciles source points in the moderation database. These deliveries create neither dataset imports nor public map records. Full reconciliation scans also cover the proposal prefix when no R2 notification is received.
