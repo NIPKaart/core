@@ -13,7 +13,7 @@
     "next": "Next",
     "review": "Review delivery",
     "restrictions": "General accessible parking does not mean unrestricted or currently available parking. Review all times, exceptions and notes in the source data.",
-    "missing_note": "Missing locations remain visible by default. Only the complete delivery option hides the listed missing locations.",
+    "missing_note": "Publishing a complete, current municipal delivery hides missing parking spaces. Returning spaces become visible again unless manually hidden. After 90 days of absence, unprotected locations may be permanently removed.",
     "snapshot": {
         "exception": "I have checked the completeness of this delivery and reviewed the warnings. I accept the new UUIDs and the removal of the listed locations from the map for this delivery.",
         "reason": "Reason for the exception (required)",
@@ -172,7 +172,7 @@
     "comparison_new": "New in this delivery",
     "comparison_new_hint": "This location has no previously published source values.",
     "comparison_missing": "Missing from this delivery",
-    "comparison_missing_hint": "The last published values are shown below. Absence from this delivery does not automatically remove the location.",
+    "comparison_missing_hint": "The last published details are shown below.",
     "rule_fields": {
         "bord": "Sign",
         "dagen": "Days",
@@ -188,7 +188,7 @@
         "eTypeDescription": "Description",
         "typeUitzondering": "Exception"
     },
-    "missing_visible": "Missing from this delivery. This location remains visible on the map.",
+    "missing_visible": "Missing from this delivery. This location is currently visible on the map.",
     "missing_hidden": "Missing from this delivery. This location remains hidden on the map.",
     "make_decision": "Make decision",
     "back_to_history": "Back",

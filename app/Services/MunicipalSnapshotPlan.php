@@ -89,7 +89,7 @@ final class MunicipalSnapshotPlan
         return [...$plan, 'token' => MunicipalSnapshot::fingerprint([$review['token'], $plan])];
     }
 
-    private static function corrected(ParkingMunicipal $space): bool
+    public static function corrected(ParkingMunicipal $space): bool
     {
         $previous = $space->last_imported_values;
         foreach (['street', 'number', 'orientation', 'latitude', 'longitude'] as $field) {

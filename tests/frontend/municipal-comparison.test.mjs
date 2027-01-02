@@ -60,10 +60,10 @@ test('comparison emphasizes the changed value without emphasizing unchanged orie
 test('missing source context states actual visibility without suggesting deletion', () => {
     const Notice = context.exports.MissingSourceNotice;
     const renderNotice = (status, visibility) => renderToStaticMarkup(React.createElement(Notice, { row: { status, current: { visibility } } }));
-    assert.match(renderNotice('missing', true), /remains visible on the map/);
+    assert.match(renderNotice('missing', true), /is currently visible on the map/);
     assert.match(renderNotice('missing', false), /remains hidden on the map/);
     assert.equal(renderNotice('new', true), '');
-    assert.doesNotMatch(renderNotice('missing', undefined), /remains visible|remains hidden/);
+    assert.doesNotMatch(renderNotice('missing', undefined), /is currently visible|remains hidden/);
 });
 
 test('offstreet facilities compare only what defines a facility', () => {

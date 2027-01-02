@@ -352,7 +352,7 @@ test('signed-out visitors see only the evidence and a quiet hint to log in', () 
             source: 'community',
             id: 'abc',
             confirmedCount: 3,
-            lastConfirmedAt: '2026-03-04T09:00:00Z',
+            lastConfirmedAt: '2020-03-04T09:00:00Z',
             confirmedToday: false,
             reported: false,
             signedIn: false,
@@ -361,7 +361,7 @@ test('signed-out visitors see only the evidence and a quiet hint to log in', () 
         }),
     );
 
-    assert.match(text(guest), /Existence confirmed by the community on 4 Mar Log in to confirm or report\./);
+    assert.match(text(guest), /Existence confirmed by the community on 4 Mar 2020 Log in to confirm or report\./);
     assert.match(guest, /<a href="\/login\?return=%2Fmap"[^>]*>Log in<\/a>/);
     assert.doesNotMatch(guest, /<form|<button|Is the parking space still here/);
 });
