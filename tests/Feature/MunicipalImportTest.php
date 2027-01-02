@@ -291,7 +291,7 @@ it('records source changes and prior values without removing missing records', f
     approveMunicipal($import, $user);
     expect($space->fresh()->number)->toBe(0);
     expect($import->fresh()->before_values[$space->id]['number'])->toBeNull();
-    expect(ParkingMunicipal::where('external_id', 'other')->firstOrFail()->visibility)->toBeTrue();
+    expect(ParkingMunicipal::where('external_id', 'other')->firstOrFail()->visibility)->toBeFalse();
     expect($space->fresh()->published_import_id)->toBe($import->id);
     expect(ParkingMunicipal::where('external_id', 'other')->firstOrFail()->published_import_id)->not->toBe($import->id);
 });
@@ -697,7 +697,7 @@ it('keeps version-only updates out of changes while preserving dates and missing
 
     approveMunicipal($import, $user);
     expect(ParkingMunicipal::where('external_id', '000123')->sole()->source_record['source_attributes']['version_date'])->toBe('2026-09-24');
-    expect(ParkingMunicipal::where('external_id', 'missing')->sole()->visibility)->toBeTrue();
+    expect(ParkingMunicipal::where('external_id', 'missing')->sole()->visibility)->toBeFalse();
 });
 
 it('still detects changed parking rules alongside a new version date', function () {

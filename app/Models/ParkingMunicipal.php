@@ -49,6 +49,7 @@ class ParkingMunicipal extends Model
         'source_record' => 'array',
         'geometry_derivation' => 'array',
         'last_imported_values' => 'array',
+        'missing_since' => 'immutable_datetime',
         'last_checked_at' => 'immutable_datetime',
         'orientation' => ParkingOrientation::class,
         'updated_at' => 'datetime',
@@ -58,6 +59,15 @@ class ParkingMunicipal extends Model
         'longitude' => 'float',
         'number' => 'integer',
     ];
+
+    /** Explicit visibility decisions supersede automatic absence tracking. */
+    public function setVisibilityAttribute(bool $value): void
+    {
+        $this->attributes['visibility'] = $value;
+        if ($this->exists) {
+            $this->attributes['missing_since'] = null;
+        }
+    }
 
     /** Remove shortcuts only when their target is explicitly unpublished or deleted. */
     protected static function booted(): void

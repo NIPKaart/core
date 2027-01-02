@@ -1017,6 +1017,8 @@ it('still requires geometry confirmation for a persistent missing snapshot excep
     $service->intake(json_encode(identityMunicipalDelivery([identityMunicipalRecord('a')]), JSON_THROW_ON_ERROR), $user, true);
     $this->travel(1)->days();
     $service->intake(json_encode(identityMunicipalDelivery([identityMunicipalRecord('a')]), JSON_THROW_ON_ERROR), $user, true);
+    // Legacy absences from before automatic hiding still require the snapshot checks.
+    ParkingMunicipal::where('external_id', 'b')->update(['visibility' => true, 'missing_since' => null]);
     $this->travel(7)->days();
     $polygon = identityPolygon('new');
     $polygon['geometry']['coordinates'][0] = [[4.91, 52.3], [4.911, 52.301], [4.911, 52.3], [4.91, 52.301], [4.91, 52.3]];

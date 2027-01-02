@@ -11,6 +11,7 @@ use App\Support\MunicipalSnapshot;
 use App\Support\StockholmRegulation;
 use App\Traits\StagesDatasetImports;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -112,6 +113,7 @@ class MunicipalImportService implements DatasetImporter
         }
         $existing->forget(array_keys($groupMembers));
         // Keep hidden locations available for matching. A later source sighting ends the snapshot exclusion.
+        $existing = $existing->whereNull('missing_since');
         if ($existing->contains('visibility', false)) {
             $hidden = DB::table('parking_municipal_spaces as space')
                 ->join('dataset_imports as last_seen', 'last_seen.id', '=', 'space.published_import_id')
@@ -310,8 +312,52 @@ class MunicipalImportService implements DatasetImporter
                 throw ValidationException::withMessages(['decision' => 'Controleer de gewijzigde locaties opnieuw.']);
             }
         }
+        $this->reconcileAbsences($source, $import, $seen, $existing, $before);
         $import->before_values = $before;
         $import->identity_resolution = $identities;
+    }
+
+    /**
+     * @param  list<string>  $seen
+     * @param  Collection<string, ParkingMunicipal>  $existing
+     * @param  array<string, mixed>  $before
+     */
+    private function reconcileAbsences(DatasetSource $source, DatasetImport $import, array $seen, Collection $existing, array &$before): void
+    {
+        $hours = $source->expected_interval_hours * config('dataset-deliveries.late_after_intervals');
+        if ($import->records === [] || $import->retrieved_at->lt(now()->subHours($hours))) {
+            return;
+        }
+
+        $spaces = ParkingMunicipal::where('dataset_source_id', $source->id)
+            ->whereHas('publishedImport', fn ($query) => $query->where('dataset_config->selection', $source->selection));
+        (clone $spaces)->whereNotNull('missing_since')->whereIn('id', $seen)
+            ->update(['visibility' => true, 'missing_since' => null]);
+
+        // Only visible locations enter automatic absence tracking. Keep manual hides intact.
+        $missing = $existing->toBase()->except($seen);
+        $hide = $missing->where('visibility', true)->except(array_keys($import->publication_checks['snapshot']['hide'] ?? []));
+        foreach ($hide as $id => $space) {
+            $before[$id] = Arr::except($space->getAttributes(), ['location']);
+        }
+        if ($hide->isNotEmpty()) {
+            (clone $spaces)->whereKey($hide->keys()->all())->where('visibility', true)
+                ->update(['visibility' => false, 'missing_since' => $import->retrieved_at->toISOString()]);
+        }
+
+        // A fresh delivery after an outage must not purge locations on its own.
+        if (! $source->last_published_retrieved_at || $source->last_published_retrieved_at->lt($import->retrieved_at->subHours($hours))) {
+            return;
+        }
+
+        $expired = $missing->filter(fn (ParkingMunicipal $space): bool => $space->missing_since !== null
+            && $space->missing_since->lte($import->retrieved_at->subDays(90))
+            && ! MunicipalSnapshotPlan::corrected($space));
+        $ids = $expired->keys()->all();
+        if ($ids !== []) {
+            $spaces->whereKey(array_diff($ids, MunicipalSnapshotPlan::protectedIds($ids)))
+                ->where('visibility', false)->whereNotNull('missing_since')->delete();
+        }
     }
 
     /** @param array<string, mixed> $attributes

@@ -3,6 +3,7 @@
 use App\Enums\UserRole;
 use App\Models\DatasetImport;
 use App\Models\DatasetSource;
+use App\Models\Favorite;
 use App\Models\ParkingMunicipal;
 use App\Models\ParkingOffstreet;
 use App\Models\User;
@@ -372,6 +373,92 @@ it('holds accumulated decline relative to the last manual acceptance', function 
     expect($third->state)->toBe('published');
     expect($fourth->state)->toBe('pending');
     expect($fourth->publication_checks['reasons'])->toContain('gradual_decline');
+});
+
+it('hides an absent municipal location and restores its UUID before expiry processing', function () {
+    $this->freezeTime();
+    [$source, , $records] = manuallyEstablishDataset('municipal');
+    $space = ParkingMunicipal::where('external_id', 'record-1')->sole();
+    $remaining = array_slice($records, 1);
+    $this->travel(1)->days();
+    $first = receiveAutomatic($source, $remaining);
+    expect($space->refresh()->visibility)->toBeFalse()
+        ->and($space->missing_since->equalTo($first->retrieved_at))->toBeTrue();
+    $this->getJson(route('map.parking-municipal.show', $space))->assertNotFound();
+
+    $this->travel(89)->days();
+    receiveAutomatic($source->fresh(), $remaining);
+    expect($space->refresh()->missing_since->equalTo($first->retrieved_at))->toBeTrue();
+
+    $this->travel(1)->days();
+    receiveAutomatic($source->fresh(), $records);
+    expect($space->refresh()->visibility)->toBeTrue()->and($space->missing_since)->toBeNull();
+
+    $this->travel(1)->days();
+    $again = receiveAutomatic($source->fresh(), $remaining);
+    expect($space->refresh()->missing_since->equalTo($again->retrieved_at))->toBeTrue();
+});
+
+it('only purges an unprotected municipal absence after 90 days', function (string $protection) {
+    $this->freezeTime();
+    [$source, $user, $records, $original] = manuallyEstablishDataset('municipal');
+    $space = ParkingMunicipal::where('external_id', 'record-1')->sole();
+    $remaining = array_slice($records, 1);
+    $this->travel(1)->days();
+    receiveAutomatic($source, $remaining);
+    $space->refresh();
+    if ($protection === 'favorite') {
+        Favorite::factory()->for($user)->create(['favoritable_type' => $space->getMorphClass(), 'favoritable_id' => $space->id]);
+    } elseif ($protection === 'correction') {
+        $space->update(['street' => 'Corrected']);
+    } elseif ($protection === 'manual') {
+        $space->update(['visibility' => false]);
+    }
+
+    $this->travel(89)->days();
+    receiveAutomatic($source->fresh(), $remaining);
+    expect($space->fresh())->not->toBeNull();
+    $this->travel(1)->days();
+    $expiry = receiveAutomatic($source->fresh(), $remaining);
+    if ($protection === 'manual') {
+        expect($expiry->publication_checks['reasons'])->toContain('persistent_missing');
+        $service = app(DatasetImports::class)->forSource($source);
+        $service->decide($expiry, $user, 'publish', 'Keep manual hide.', $service->review($expiry)['token']);
+    }
+    expect($expiry->fresh()->state)->toBe('published');
+    expect($space->fresh() === null)->toBe($protection === 'none')
+        ->and($original->refresh()->records)->toHaveCount(25);
+
+    $this->travel(1)->days();
+    receiveAutomatic($source->fresh(), $records);
+    $returned = ParkingMunicipal::where('external_id', 'record-1')->sole();
+    expect($returned->is($space))->toBe($protection !== 'none')
+        ->and($returned->visibility)->toBe($protection !== 'manual');
+})->with(['none', 'manual', 'favorite', 'correction']);
+
+it('does not purge absences on the first municipal delivery after an outage', function () {
+    $this->freezeTime();
+    [$source, , $records] = manuallyEstablishDataset('municipal');
+    $space = ParkingMunicipal::where('external_id', 'record-1')->sole();
+    $remaining = array_slice($records, 1);
+    $this->travel(1)->days();
+    receiveAutomatic($source, $remaining);
+    $this->travel(91)->days();
+    expect(receiveAutomatic($source->fresh(), $remaining)->state)->toBe('published');
+    expect($space->refresh()->visibility)->toBeFalse();
+});
+
+it('does not hide municipal locations on a delayed manual publication', function () {
+    $this->freezeTime();
+    [$source, $admin, $records] = manuallyEstablishDataset('municipal');
+    $this->travel(1)->days();
+    $service = app(DatasetImports::class)->forSource($source);
+    $data = automaticDelivery($source, array_slice($records, 1));
+    $import = $service->intake(json_encode($data, JSON_THROW_ON_ERROR), $admin);
+    $this->travel(3)->days();
+    $service->decide($import, $admin, 'publish', 'Reviewed', $service->review($import)['token']);
+    expect(ParkingMunicipal::where('external_id', 'record-1')->sole())
+        ->visibility->toBeTrue()->missing_since->toBeNull();
 });
 
 it('asks for a removal review only after accepted missing deliveries span seven days and retains the location', function () {
